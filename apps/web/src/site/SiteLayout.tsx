@@ -6,6 +6,7 @@ type SiteLayoutProps = {
   description: string;
   children?: ReactNode;
   showHeroActions?: boolean;
+  compact?: boolean;
   atmosphereStyle?: CSSProperties;
 };
 
@@ -23,10 +24,11 @@ export default function SiteLayout({
   description,
   children,
   showHeroActions = false,
+  compact = false,
   atmosphereStyle,
 }: SiteLayoutProps) {
   return (
-    <main className="tp-site-home" style={atmosphereStyle}>
+    <main className={compact ? "tp-site-home tp-project" : "tp-site-home"} style={atmosphereStyle}>
       <section className="tp-site-hero-stage">
         <div className="tp-site-hero-bg" aria-hidden="true" />
         <div className="tp-site-atmosphere" aria-hidden="true" />
@@ -38,6 +40,9 @@ export default function SiteLayout({
             <NavLink href="/about" label="About" />
             <NavLink href="/mission" label="Mission" />
             <NavLink href="/field-recordings" label="Field Recordings" />
+            <NavLink href="/field-labs" label="Field Labs" />
+            <NavLink href="/cyberdeck" label="Cyberdeck" />
+            <NavLink href="/piano-live" label="Piano Live" />
             <NavLink href="/contact" label="Contact" />
           </nav>
         </header>

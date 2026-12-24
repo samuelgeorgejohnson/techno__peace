@@ -16,6 +16,21 @@ const overviewCards = [
     ariaLabel: "Enter Sky Mode",
   },
   {
+    title: "Field Labs",
+    description: "Take a guided listening walk and save a field note.",
+    href: "/field-labs", ariaLabel: "Open Field Labs",
+  },
+  {
+    title: "Cyberdeck",
+    description: "Explore the relationship between sample rate, buffer size and time.",
+    href: "/cyberdeck", ariaLabel: "Explore the Cyberdeck",
+  },
+  {
+    title: "Piano Live",
+    description: "Prepare a session, queue requests and save a show template.",
+    href: "/piano-live", ariaLabel: "Open Piano Live Desk",
+  },
+  {
     title: "Archive",
     description: "Recorded environments and sonic traces from specific places.",
     href: "/field-recordings",
@@ -308,7 +323,7 @@ export function ContactPage() {
 
 export function FieldRecordingsPage() {
   return (
-    <SiteLayout title="Field Recordings" description="Placeholder archive route for future recordings and releases.">
+    <SiteLayout title="Field Recordings" description="The recording archive is in progress. Visit Field Labs to try a listening exercise.">
       <OverviewCards />
     </SiteLayout>
   );
