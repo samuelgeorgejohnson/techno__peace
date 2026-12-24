@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import SiteLayout from "./SiteLayout";
 import { exercises } from "../../../field-labs/exercises";
-import { bufferMs } from "../../../cyberdeck/buffer";
 import pianoHtml from "../../../piano-live-desk/index.html?raw";
 import pianoCss from "../../../piano-live-desk/style.css?raw";
 import pianoJs from "../../../piano-live-desk/app.js?raw";
@@ -51,29 +50,6 @@ export function FieldLabs() {
         <textarea id="note" rows={5} placeholder="What did you notice?" value={notes} onChange={e=>write(e.target.value)} />
         <p>Your note stays in this tab. Download it before leaving.</p>
         <button disabled={!notes.trim()} onClick={download}>Download note</button>
-      </div>
-    </section>
-  </SiteLayout>;
-}
-
-export function Cyberdeck() {
-  const [rate, setRate] = useState(48000);
-  const [frames, setFrames] = useState(128);
-  const duration = bufferMs(frames, rate);
-  return <SiteLayout compact title="Cyberdeck" description="A workbench for exploring how a field signal moves through a computer. Start with the time it takes to fill one buffer.">
-    <section className="tp-work">
-      <div><h2>Buffer calculator</h2>
-        <label>Sample rate<select value={rate} onChange={e=>setRate(Number(e.target.value))}>
-          {[44100,48000,88200,96000].map(n=><option key={n} value={n}>{n/1000} kHz</option>)}
-        </select></label>
-        <label>Buffer size<select value={frames} onChange={e=>setFrames(Number(e.target.value))}>
-          {[32,64,128,256,512,1024,2048].map(n=><option key={n} value={n}>{n} frames</option>)}
-        </select></label>
-      </div>
-      <div><h2>One buffer</h2><output className="tp-readout">{duration.toFixed(2)} ms</output>
-        <meter aria-label="Buffer duration in milliseconds" min={0} max={50} value={duration} />
-        <p>{frames} frames at {rate.toLocaleString("en-US")} frames per second. Double the buffer size and you double the wait.</p>
-        <p>Actual round-trip latency also depends on the interface, drivers and processing.</p>
       </div>
     </section>
   </SiteLayout>;

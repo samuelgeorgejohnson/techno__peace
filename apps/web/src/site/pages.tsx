@@ -21,11 +21,6 @@ const overviewCards = [
     href: "/field-labs", ariaLabel: "Open Field Labs",
   },
   {
-    title: "Cyberdeck",
-    description: "Explore the relationship between sample rate, buffer size and time.",
-    href: "/cyberdeck", ariaLabel: "Explore the Cyberdeck",
-  },
-  {
     title: "Piano Live",
     description: "Prepare a session, queue requests and save a show template.",
     href: "/piano-live", ariaLabel: "Open Piano Live Desk",

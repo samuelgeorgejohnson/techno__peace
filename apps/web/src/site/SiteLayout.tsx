@@ -41,7 +41,6 @@ export default function SiteLayout({
             <NavLink href="/mission" label="Mission" />
             <NavLink href="/field-recordings" label="Field Recordings" />
             <NavLink href="/field-labs" label="Field Labs" />
-            <NavLink href="/cyberdeck" label="Cyberdeck" />
             <NavLink href="/piano-live" label="Piano Live" />
             <NavLink href="/contact" label="Contact" />
           </nav>

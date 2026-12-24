@@ -1,4 +1,4 @@
-import { FieldLabs, Cyberdeck, PianoLive } from "../site/Projects";
+import { FieldLabs, PianoLive } from "../site/Projects";
 import InstrumentApp from "../instrument/InstrumentApp";
 import {
   AboutPage,
@@ -25,7 +25,6 @@ export function resolveRoute(pathname: string) {
 
   if (path === "/app/chaos") return <ChaosPlaceholderPage />;
   if (path === "/field-labs") return <FieldLabs />;
-  if (path === "/cyberdeck") return <Cyberdeck />;
   if (path === "/piano-live" || path === "/piano-live-desk") return <PianoLive />;
   if (path === "/about") return <AboutPage />;
   if (path === "/mission") return <MissionPage />;
