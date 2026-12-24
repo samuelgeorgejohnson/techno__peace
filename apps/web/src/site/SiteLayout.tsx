@@ -7,6 +7,7 @@ type SiteLayoutProps = {
   children?: ReactNode;
   showHeroActions?: boolean;
   atmosphereStyle?: CSSProperties;
+  compact?: boolean;
 };
 
 function NavLink({ href, label }: { href: string; label: string }) {
@@ -24,9 +25,10 @@ export default function SiteLayout({
   children,
   showHeroActions = false,
   atmosphereStyle,
+  compact = false,
 }: SiteLayoutProps) {
   return (
-    <main className="tp-site-home" style={atmosphereStyle}>
+    <main className={compact ? "tp-site-home tp-site-compact" : "tp-site-home"} style={atmosphereStyle}>
       <section className="tp-site-hero-stage">
         <div className="tp-site-hero-bg" aria-hidden="true" />
         <div className="tp-site-atmosphere" aria-hidden="true" />
@@ -38,6 +40,7 @@ export default function SiteLayout({
             <NavLink href="/about" label="About" />
             <NavLink href="/mission" label="Mission" />
             <NavLink href="/field-recordings" label="Field Recordings" />
+            <NavLink href="/map" label="Atlas" />
             <NavLink href="/contact" label="Contact" />
           </nav>
         </header>
@@ -59,3 +62,4 @@ export default function SiteLayout({
     </main>
   );
 }
+
