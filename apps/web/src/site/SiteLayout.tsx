@@ -1,4 +1,6 @@
-import type { CSSProperties, ReactNode } from "react";
+import type { CurrentWeatherSignalPayload } from "@technopeace/codex-data/types/SignalPayload";
+import { WeatherScene } from "../components/WeatherScene";
+import type { ReactNode } from "react";
 
 type SiteLayoutProps = {
   title: string;
@@ -6,7 +8,7 @@ type SiteLayoutProps = {
   description: string;
   children?: ReactNode;
   showHeroActions?: boolean;
-  atmosphereStyle?: CSSProperties;
+  weather?: CurrentWeatherSignalPayload;
 };
 
 function NavLink({ href, label }: { href: string; label: string }) {
@@ -23,13 +25,15 @@ export default function SiteLayout({
   description,
   children,
   showHeroActions = false,
-  atmosphereStyle,
+  weather,
 }: SiteLayoutProps) {
   return (
-    <main className="tp-site-home" style={atmosphereStyle}>
+    <main className={weather ? "tp-site-home tp-landing" : "tp-site-home"}>
       <section className="tp-site-hero-stage">
-        <div className="tp-site-hero-bg" aria-hidden="true" />
-        <div className="tp-site-atmosphere" aria-hidden="true" />
+        {weather ? <WeatherScene weather={weather} home /> : <>
+          <div className="tp-site-hero-bg" aria-hidden="true" />
+          <div className="tp-site-atmosphere" aria-hidden="true" />
+        </>}
         <header className="tp-site-nav-shell">
           <a className="tp-site-logo-wrap" href="/" aria-label="TechnoPeace home">
             <img src="/assets/logo/technopeace-dove.svg" className="tp-site-logo" alt="" />
