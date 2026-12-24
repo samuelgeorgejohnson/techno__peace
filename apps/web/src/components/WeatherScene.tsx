@@ -12,7 +12,7 @@ export function visualSky(w: CurrentWeatherSignalPayload) {
   });
 }
 
-// A fixed seed keeps the meadow and sky still across React renders.
+// A fixed seed keeps the sky still across React renders.
 const scatter = (i: number) => Math.abs(Math.sin(i * 73.174) * 43758.54) % 1;
 
 function Meadow() {
@@ -37,15 +37,6 @@ function Meadow() {
       <path fill="#d47a50" d="M88-23L130-11L202-9L218-4L202 1L123 2L85-6Z"/>
       <path fill="#ffce87" d="M69-34Q87-49 112-30L103-5L69-10Z"/>
     </g>
-    {Array.from({length:320},(_,i)=>{
-      const x=scatter(i)*1200, y=132+scatter(i+340)*154;
-      if (x>360 && x<820 && y<207) return null;
-      const h=(y-80)*(.03+.14*scatter(i+680));
-      return <g key={i} transform={`translate(${x} ${y})`}>
-        <path fill={i%3 ? "#215e52":"#b8d45f"} d={`M0 0q0 -6 -7 -${h}Q4 -6 3 0Z`}/>
-        {i%7===0 && <circle cx="-6" cy={-h} r="2.6" fill={i%2 ? "#ffbc59":"#fff6ca"}/>}
-      </g>;
-    })}
   </svg>;
 }
 
