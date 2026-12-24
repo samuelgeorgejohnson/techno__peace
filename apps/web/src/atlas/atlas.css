@@ -1,0 +1,22 @@
+.tp-site-home.tp-site-compact .tp-site-hero-stage { min-height: auto; padding-bottom: 24px; gap: 24px; }
+.tp-site-home.tp-site-compact .tp-site-hero-content { margin: 0 auto; padding: clamp(20px, 3vw, 32px); }
+.tp-site-home.tp-site-compact .tp-site-hero-content h1 { font-size: clamp(2.5rem, 6vw, 4.2rem); }
+.tp-atlas-content { max-width: 1120px; margin: 0 auto; }
+.tp-atlas-filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; }
+.tp-atlas-filters button { min-height: 44px; padding: 8px 16px; border-radius: 24px; color: #e7edf7; background: #101b2e; border: 1px solid #52637b; font: inherit; cursor: pointer; }
+.tp-atlas-filters button[aria-pressed="true"] { background: #e3f2ef; color: #0c292a; border-color: #e3f2ef; }
+.tp-atlas-map-shell { position: relative; border: 1px solid #52637b; border-radius: 16px; overflow: hidden; background: #15252c; }
+.tp-atlas-map { height: clamp(300px, 54vh, 600px); width: 100%; }
+.tp-atlas-map-status { position: absolute; left: 16px; right: 54px; top: 12px; margin: 0; padding: 12px; background: #122233; color: white; border-radius: 8px; pointer-events: none; }
+.tp-atlas-map .maplibregl-ctrl-attrib { color: #151c22; }
+.tp-atlas-marker { display: grid; place-items: center; width: 44px; height: 44px; border: 2px solid #e4f9f2; border-radius: 50%; background: #1b5052; box-shadow: 0 0 0 5px #297b7c77; }
+.tp-atlas-marker img { width: 30px; height: 30px; }
+.tp-atlas-section { padding: 22px 0; border-bottom: 1px solid #314054; }
+.tp-atlas-section h2 { margin: 0 0 10px; font-size: 1.15rem; font-weight: 600; }
+.tp-atlas-section p { line-height: 1.6; max-width: 72ch; }
+.tp-atlas-muted { color: #a7b9cb; font-size: .92rem; }
+.tp-atlas-list { list-style: none; margin: 0; padding: 0; }
+.tp-atlas-list li { display: grid; gap: 5px; padding: 12px 0; }
+.tp-atlas-list a, .tp-atlas-back { color: #d1f3ee; display: inline-block; width: fit-content; padding: 8px 0; }
+.tp-atlas-invitation { display: flex; align-items: flex-start; gap: 20px; }
+.tp-atlas-content a:focus-visible, .tp-atlas-filters button:focus-visible { outline: 3px solid #a4fff0; outline-offset: 4px; }

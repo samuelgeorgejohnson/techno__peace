@@ -22,6 +22,12 @@ const overviewCards = [
     ariaLabel: "Open the field recordings archive",
   },
   {
+    title: "Resonance Atlas",
+    description: "Explore listening places, compositions, and Atlas doves.",
+    href: "/map",
+    ariaLabel: "Explore the Resonance Atlas",
+  },
+  {
     title: "Contact",
     description: "Collaborators, context, and pathways into the work.",
     href: "/contact",
@@ -334,3 +340,4 @@ export function ChaosPlaceholderPage() {
     </SiteLayout>
   );
 }
+

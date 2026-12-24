@@ -2,7 +2,8 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "types": [
-      "vite/client"
+      "vite/client",
+      "geojson"
     ],
     "lib": [
       "ESNext",
@@ -15,3 +16,4 @@
     "src/**/*"
   ]
 }
+

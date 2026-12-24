@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { findAtlasPlace } from "./atlas";
 import type { LocationBundle } from "./LocationBundle";
 
 type LocationSource = "default" | "gps" | "manual";
@@ -142,6 +143,23 @@ function init() {
   if (isInitialized) return;
   isInitialized = true;
 
+  // An explicit Atlas ritual starts at a published place for this session only.
+  // Do not persist over the user's saved manual location or request GPS.
+  if (typeof window !== "undefined" && window.location.pathname.replace(/\/+$/, "") === "/sky") {
+    const id = new URLSearchParams(window.location.search).get("atlasPlace");
+    const place = id ? findAtlasPlace(id) : undefined;
+    if (place) {
+      updateState({
+        location: {
+          lat: place.lat, lon: place.lon, placeName: place.name,
+          timezone: place.timezone, date: new Date().toISOString().slice(0, 10),
+        },
+        source: "manual",
+        error: null,
+      });
+      return;
+    }
+  }
   hydrateManualLocation();
 
   if (state.source !== "manual") {
@@ -157,6 +175,7 @@ export const useLocation = () => {
 
     const listener = (next: LocationState) => setSnapshot(next);
     listeners.add(listener);
+    setSnapshot(state);
 
     return () => {
       listeners.delete(listener);
@@ -173,3 +192,4 @@ export const useLocation = () => {
     requestCurrentLocation,
   } as const;
 };
+
