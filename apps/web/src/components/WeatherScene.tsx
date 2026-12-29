@@ -1,5 +1,5 @@
 import { precipitation } from "../precipitation";
-import { memo } from "react";
+import { memo, useMemo } from "react";
 import type { CurrentWeatherSignalPayload } from "@technopeace/codex-data/types/SignalPayload";
 import { getClockSkyFallback, getSkyState } from "./getSkyState";
 import "./weatherScene.css";
@@ -41,14 +41,15 @@ function Meadow() {
   </svg>;
 }
 
-export const WeatherScene = memo(function WeatherScene({weather:w, home=false}:{
-  weather: CurrentWeatherSignalPayload; home?: boolean;
+export const WeatherScene = memo(function WeatherScene({weather:w, home=false, lightning=1}:{
+  weather: CurrentWeatherSignalPayload; home?: boolean; lightning?: number;
 }) {
   const sky = visualSky(w);
   const light = sky.dayness;
   const cloud = w.cloudCover;
   const conditions = precipitation(w);
   const rain = conditions.mm;
+  const offset = useMemo(()=>-(performance.now()/1000%23),[conditions.storm]);
   const wind = Math.min(20,w.windMps);
   return <div aria-hidden="true" className="tp-weather" data-phase={sky.phase}
     style={{background:`linear-gradient(${sky.topColor}, ${sky.midColor} 52%, ${sky.horizonColor} 85%)`}}>
@@ -63,11 +64,14 @@ export const WeatherScene = memo(function WeatherScene({weather:w, home=false}:{
       animationDuration:(95+i*53)/(1+wind*.28)+"s", animationDelay:i ? "-36s":"-8s",
       animationPlayState:wind===0 ? "paused":"running"
     }}/>)}
-    <div className="tp-mist" style={{opacity:Math.max(0,(w.humidityPct-65)/100)*(.4+light)}}/>
+    <div className="tp-mist" style={{opacity:Math.min(.88,conditions.fog*.6+conditions.dew*.13+Math.max(0,(w.humidityPct-65)/100)*(.4+light))}}/>
     {home && <div className="tp-land" style={{filter:`brightness(${.38+.62*light-cloud*.12})`}}><Meadow/></div>}
-    {rain>0 && <div className="tp-showers" style={{transform:`skewX(${-wind}deg)`}}>
+    {conditions.storm && lightning>0 && <div style={{opacity:Math.min(1,lightning)}}>
+      <div className="tp-storm-glow" style={{animationDelay:offset+"s"}}/>
+    </div>}
+    {rain>0 && <div className="tp-showers" style={{transform:`skewX(${conditions.east*wind}deg)`}}>
       {Array.from({length:Math.min(150,Math.ceil(28+rain*32))},(_,i)=>{
-        const ice = conditions.kind === "Sleet (estimated)" && scatter(i+610) < .65;
+        const ice = conditions.hail || conditions.kind === "Sleet (estimated)" && scatter(i+610) < .65;
         const flake = !ice && scatter(i+710) < conditions.snowShare;
         const duration = (flake ? 5 : ice ? 1.05 : .65) * (1+scatter(i+300)*.85);
         const size = ice ? 3 : 2+scatter(i+450)*4;

@@ -1,4 +1,6 @@
-import { renderWeather, type Conditions } from "../precipitation";
+import { layers, type Levels } from "../place";
+import { setVoice, type Voice } from "../textures";
+import { renderWeather, weatherGain as precipitationGain, type Conditions } from "../precipitation";
 import { useEffect, useRef, useState } from "react";
 import type { AudioEngineSignalPayload, ChaosLaneId } from "@technopeace/codex-data/types/SignalPayload";
 
@@ -70,7 +72,7 @@ export function derivePlaceBaseFrequency(latitude: number, longitude: number) {
   return 440 * Math.pow(2, (baseMidi - 69) / 12) * Math.pow(2, microDetuneCents / 1200);
 }
 
-export type AudioMonitorState = {
+export type AudioMonitorState = Record<keyof Levels, boolean> & {
   baseDrone: boolean;
   wind: boolean;
   rain: boolean;
@@ -107,6 +109,8 @@ export function useAudioEngine() {
   const precipitationRef = useRef<{
     key: string; source: AudioBufferSourceNode; fade: GainNode;
   } | null>(null);
+  const bank = useRef(new Map<keyof Levels,Voice>());
+  const windPan = useRef<StereoPannerNode | null>(null);
   const rainGainRef = useRef<GainNode | null>(null);
   const celestialGainRef = useRef<GainNode | null>(null);
   const lifeGainRef = useRef<GainNode | null>(null);
@@ -172,7 +176,7 @@ export function useAudioEngine() {
     birds: true,
     chimes: true,
     air: true,
-    traffic: true,
+    traffic: true, geology:true, wildlife:true, lightning:true, thunder:true, tides:true, waves:true, waterways:true,
   });
 
   function resetGraph() {
@@ -198,6 +202,8 @@ export function useAudioEngine() {
     weatherGainRef.current = null;
     windGainRef.current = null;
     precipitationRef.current = null;
+    bank.current.clear();
+    windPan.current = null;
     rainGainRef.current = null;
     celestialGainRef.current = null;
     lifeGainRef.current = null;
@@ -579,7 +585,9 @@ export function useAudioEngine() {
     noiseSrc.connect(weatherFilter);
     weatherFilter.connect(weatherNoiseGain);
     weatherNoiseGain.connect(windGain);
-    windGain.connect(weatherGain);
+    windPan.current = ctx.createStereoPanner();
+    windGain.connect(windPan.current);
+    windPan.current.connect(weatherGain);
     rainGain.connect(masterGain);
 
     airNoiseSrc.connect(airNoiseFilter);
@@ -643,9 +651,10 @@ export function useAudioEngine() {
     const old = precipitationRef.current;
     const key = JSON.stringify(conditions);
     if (old?.key === key) return;
+    const smoothing = old && conditions.intensity ? 1.25 : 0.08;
     if (old) {
-      old.fade.gain.setTargetAtTime(0, ctx.currentTime, 0.045);
-      old.source.stop(ctx.currentTime + 0.35);
+      old.fade.gain.setTargetAtTime(0, ctx.currentTime, smoothing);
+      old.source.stop(ctx.currentTime + smoothing * 6);
       precipitationRef.current = null;
     }
     if (!conditions.intensity) return;
@@ -658,13 +667,13 @@ export function useAudioEngine() {
     source.connect(fade);
     fade.connect(bus);
     fade.gain.value = 0;
-    fade.gain.setTargetAtTime(1, ctx.currentTime, 0.045);
+    fade.gain.setTargetAtTime(1, ctx.currentTime, smoothing);
     source.onended = () => { source.disconnect(); fade.disconnect(); };
     source.start();
     precipitationRef.current = {key, source, fade};
   }
 
-  function update(p: AudioEngineSignalPayload & { conditions: Conditions; rainMix: number }) {
+  function update(p: AudioEngineSignalPayload & { conditions: Conditions; rainMix: number; localLevels: Levels }) {
     const ctx = ctxRef.current;
     if (!ctx || !startedRef.current) return;
 
@@ -723,12 +732,13 @@ export function useAudioEngine() {
     const baseQ = clamp(0.55 + 0.6 * (1 - humidityNorm), 0.5, 1.3);
 
     const clearSky = clamp(1 - p.cloudCover);
-    const lowCloud = clamp((p.cloudCover - 0.2) / 0.8);
-    const midCloud = clamp((p.cloudCover - 0.45) / 0.55);
-    const highCloud = clamp((p.cloudCover - 0.7) / 0.3);
+    const airWeather = p.conditions;
+    const lowCloud = airWeather.low ?? clamp((p.cloudCover - 0.2) / 0.8);
+    const midCloud = airWeather.mid ?? clamp((p.cloudCover - 0.45) / 0.55);
+    const highCloud = airWeather.high ?? clamp((p.cloudCover - 0.7) / 0.3);
     const weatherMix = clamp((windNorm + humidityNorm + rainNorm + p.cloudCover * 0.7) / 3.7, 0, 1.8);
     const windLayerLevel = clamp((0.008 + 0.07 * windNorm) * (0.65 + 0.35 * (1 - humidityNorm)), 0, 0.12);
-    const rainLayerLevel = 0.36 * Math.sqrt(rainNorm) * clamp(p.rainMix, 0, 2);
+    const rainLayerLevel = precipitationGain(airWeather, p.rainMix);
     const weatherFilterHz = clamp(260 + 460 * windNorm + 240 * (1 - y), 180, 1200);
 
     const manMadeAir = p.air;
@@ -1010,6 +1020,11 @@ export function useAudioEngine() {
     const chaosHatMix = isChaosMode ? clamp(0.55 + pressure * 0.55, 0.5, 1.2) : 0;
     const droneDuck = isChaosMode ? clamp(0.42 - pressure * 0.18, 0.2, 0.42) : 1;
     const monitorState = monitorStateRef.current;
+    const masterNode = masterGainRef.current;
+    if (masterNode) for (const layer of layers) {
+      setVoice(ctx, masterNode, bank.current, layer, monitorState[layer] ? p.localLevels[layer] : 0);
+    }
+    windPan.current?.pan.setTargetAtTime(airWeather.east * 0.72, now, 1.2);
     const gate = (active: boolean) => (active ? 1 : 0);
 
     subRef.current?.frequency.setTargetAtTime(subHz, now, 0.04);
@@ -1059,7 +1074,7 @@ export function useAudioEngine() {
     weatherFilterRef.current?.frequency.setTargetAtTime(weatherFilterHz, now, 0.1);
     weatherFilterRef.current?.Q.setTargetAtTime(clamp(0.5 + 0.6 * windNorm, 0.5, 1.4), now, 0.1);
     weatherNoiseGainRef.current?.gain.setTargetAtTime(weatherMix, now, 0.1);
-    windGainRef.current?.gain.setTargetAtTime(windLayerLevel * gate(monitorState.wind), now, 0.1);
+    windGainRef.current?.gain.setTargetAtTime(windLayerLevel * (1 + airWeather.gust * Math.pow(Math.sin(now * 0.85), 6)) * gate(monitorState.wind), now, 0.1);
     setPrecipitation(ctx, p.conditions);
     rainGainRef.current?.gain.setTargetAtTime(rainLayerLevel * gate(monitorState.rain), now, 0.1);
 
@@ -1086,17 +1101,17 @@ export function useAudioEngine() {
     trafficFilterRef.current?.frequency.setTargetAtTime(clamp(70 + 80 * proximity, 60, 170), now, 0.2);
     trafficFilterRef.current?.Q.setTargetAtTime(clamp(0.6 + 0.8 * proximity, 0.6, 1.5), now, 0.2);
     mainSignalPostFilterRef.current?.frequency.setTargetAtTime(
-      clamp(900 + 1700 * harmonicExposure + 700 * sunInfluence - 650 * atmosphericDiffusion, 800, 4700),
+      clamp(900 + 1700 * harmonicExposure + 700 * sunInfluence - 650 * atmosphericDiffusion - 560 * airWeather.fog - 320 * Math.min(1,airWeather.depth/0.15) - 170 * airWeather.dew - 250 * airWeather.change, 520, 4700),
       now,
       0.2,
     );
     mainSignalPostFilterRef.current?.Q.setTargetAtTime(
-      clamp(0.68 + 0.22 * atmosphericTurbulence + 0.2 * moonExposure - 0.15 * atmosphericDiffusion, 0.6, 1.55),
+      clamp(0.68 + 0.22 * atmosphericTurbulence + 0.2 * moonExposure - 0.15 * atmosphericDiffusion + (airWeather.tension - 0.5) * 0.7, 0.6, 1.55),
       now,
       0.2,
     );
     mainSignalShimmerDelayRef.current?.delayTime.setTargetAtTime(clamp(0.14 + moonExposure * 0.055 + airInfluence * 0.02, 0.14, 0.3), now, 0.24);
-    mainSignalShimmerGainRef.current?.gain.setTargetAtTime(clamp(0.008 + starExposure * 0.035 + moonExposure * 0.03, 0.008, 0.095), now, 0.26);
+    mainSignalShimmerGainRef.current?.gain.setTargetAtTime(clamp(0.008 + starExposure * 0.035 + moonExposure * 0.03 + highCloud * 0.009, 0.008, 0.095), now, 0.26);
     mainSignalReverbGainRef.current?.gain.setTargetAtTime(clamp(0.012 + rainInfluence * 0.06 + humidityNorm * 0.055 + fieldDensity * 0.015, 0.01, 0.19), now, 0.26);
     mainSignalCompressorRef.current?.threshold.setTargetAtTime(clamp(-26 + trafficInfluence * 8, -26, -15), now, 0.15);
     mainSignalCompressorRef.current?.ratio.setTargetAtTime(clamp(1.8 + trafficInfluence * 1.6, 1.8, 3.4), now, 0.15);

@@ -1,4 +1,4 @@
-import { surfaceHistory, type WeatherInput } from "../precipitation";
+import { observe, earlierHour, type History, surfaceHistory, type WeatherInput } from "../precipitation";
 import { useEffect, useMemo, useState } from "react";
 import type { CurrentWeatherSignalPayload } from "@technopeace/codex-data/types/SignalPayload";
 import { useLocation } from "@technopeace/codex-map/src/useLocation";
@@ -73,6 +73,7 @@ export function useCurrentWeatherSignal() {
 
   useEffect(() => {
     const controller = new AbortController();
+    let history: History | undefined;
     let inFlight = false;
     let pollHandle: number | null = null;
 
@@ -92,9 +93,9 @@ export function useCurrentWeatherSignal() {
         timezone: "auto",
         forecast_days: "1",
         past_days: "1",
-        hourly: "rain,showers",
+        hourly: "rain,showers,pressure_msl,temperature_2m",
         current:
-          "temperature_2m,cloud_cover,wind_speed_10m,relative_humidity_2m,is_day,precipitation,rain,showers,snowfall,weather_code",
+          "temperature_2m,cloud_cover,wind_speed_10m,relative_humidity_2m,is_day,precipitation,rain,showers,snowfall,weather_code,pressure_msl,wind_direction_10m,wind_gusts_10m,dew_point_2m,visibility,snow_depth,cloud_cover_low,cloud_cover_mid,cloud_cover_high",
         daily: "sunrise,sunset,precipitation_sum,rain_sum,showers_sum",
       });
 
@@ -124,6 +125,12 @@ export function useCurrentWeatherSignal() {
         if (!Number.isFinite(readingTime) || Date.now() - readingTime > 3600000) {
           throw new Error("Expired weather interval");
         }
+        if (history && readingTime < history.reading.at) return;
+        const value = (key: string, scale = 1) => Number.isFinite(currentWeather[key])
+          ? currentWeather[key] / scale : undefined;
+        const reading = {at: readingTime, place: coords.lat + "," + coords.lon,
+          pressure:value("pressure_msl"), temp:value("temperature_2m"), mm:value("precipitation")};
+        history = observe(reading, history, earlierHour(payload.hourly, reading, payload.utc_offset_seconds));
         const sunrise = daily.sunrise?.[day];
         const sunset = daily.sunset?.[day];
 
@@ -138,6 +145,10 @@ export function useCurrentWeatherSignal() {
           latitude: coords.lat,
           longitude: coords.lon,
           altitudeM: Number(payload.elevation) || DEFAULT_SIGNAL.altitudeM,
+          trend: history.trend, pressureHpa: reading.pressure,
+          direction: value("wind_direction_10m"), gustMps: value("wind_gusts_10m", 3.6),
+          dewC: value("dew_point_2m"), visibilityM: value("visibility"), depthM: value("snow_depth"),
+          low: value("cloud_cover_low",100), mid: value("cloud_cover_mid",100), high: value("cloud_cover_high",100),
           weatherCode: currentWeather.weather_code ?? -1,
           snowfallCm: Number(currentWeather.snowfall) || 0,
           surfaceMm: surfaceHistory(payload.hourly, currentTime),

@@ -1,3 +1,6 @@
+import { layers, zero, type Layer, type Levels, type Signal } from "../place";
+import { useLocalSignals } from "../hooks/useLocalSignals";
+import { useLocation } from "@technopeace/codex-map/src/useLocation";
 import { precipitation, type Conditions } from "../precipitation";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CelestialMixerState, CelestialSignals } from "@technopeace/codex-data/types/CelestialSignals";
@@ -99,6 +102,7 @@ type DiagnosticRow = {
   note: string;
 };
 
+const names: Record<Layer,string> = {geology:"Geology",wildlife:"Wildlife",lightning:"Lightning",thunder:"Thunder",tides:"Tides",waves:"Waves",waterways:"Waterways"};
 const initialMixerPages: MixerPage[] = [
   {
     id: "weather",
@@ -106,10 +110,22 @@ const initialMixerPages: MixerPage[] = [
     blurb: "Blend the sky's natural voices into the instrument.",
     channels: [
       { id: "rain", name: "Precipitation", detail: "Rain, showers, snow and ice" },
+      { id:"lightning", name:"Lightning", detail:"Storm crack and soft light • simulated" },
+      { id:"thunder", name:"Thunder", detail:"Delayed storm rumble • simulated" },
+      { id:"geology", name:"Geology", detail:"USGS earthquakes • past hour within 150 km" },
+      { id:"wildlife", name:"Wildlife", detail:"Recent animal reports • synthesized activity" },
       { id: "wind", name: "Wind", detail: "Wide gusts and airy movement" },
       { id: "humidity", name: "Humidity", detail: "Diffusion and wet air softness" },
       { id: "placeDrone", name: "Place Drone", detail: "Base drone level and place resonance" },
       { id: "birds", name: "Birds", detail: "Daytime chirps and garden life" },
+    ],
+  },
+  {
+    id:"water", title:"Water", blurb:"Local water textures • © OpenStreetMap contributors",
+    channels:[
+      {id:"tides", name:"Tides", detail:"NOAA predictions at mapped tidal shores"},
+      {id:"waterways", name:"Waterways", detail:"Nearby rivers, streams and canals"},
+      {id:"waves", name:"Waves", detail:"Wind-driven wave model near a mapped shore"},
     ],
   },
   {
@@ -130,12 +146,13 @@ const initialMixerPages: MixerPage[] = [
       { id: "train", name: "Train", detail: "Steel rhythm and rail hum" },
       { id: "traffic", name: "Traffic", detail: "Passing tires and city motion" },
       { id: "air", name: "Air", detail: "Aircraft movement and sky lanes" },
-      { id: "harbor", name: "Harbor", detail: "Buoys, horns, and distant engines" },
+      { id: "harbor", name: "Boats", detail: "Vessel layer • inactive" },
     ],
   },
 ];
 
 const INITIAL_MIX_LEVELS: Record<string, number> = {
+  geology:100, wildlife:100, lightning:100, thunder:100, waterways:100, waves:100, tides:100,
   wind: 100,
   rain: 100,
   humidity: 100,
@@ -158,6 +175,7 @@ const AUDIO_MONITOR_LAYERS: Array<{ id: keyof AudioMonitorState; label: string }
   { id: "chimes", label: "Chimes" },
   { id: "air", label: "Air" },
   { id: "traffic", label: "Traffic" },
+  ...layers.map(id=>({id,label:names[id]})),
 ];
 const AUDIO_MONITOR_LABELS: Record<keyof AudioMonitorState, string> = AUDIO_MONITOR_LAYERS.reduce(
   (acc, layer) => ({ ...acc, [layer.id]: layer.label.toLowerCase() }),
@@ -171,7 +189,7 @@ const DEFAULT_AUDIO_MONITOR_STATE: AudioMonitorState = {
   birds: true,
   chimes: true,
   air: true,
-  traffic: true,
+  traffic: true, geology:true,wildlife:true,lightning:true,thunder:true,waves:true,waterways:true,tides:true,
 };
 
 function FadersIcon() {
@@ -208,6 +226,9 @@ export default function SkyInstrument({
   const chaosLongPressConsumedRef = useRef<Set<string>>(new Set());
   const { start, update, isRunning, setAudioMonitorState } = useAudioEngine();
   const weather = useCurrentWeatherSignal();
+  const tracking = useLocation();
+  const local = useLocalSignals(tracking.location.lat,tracking.location.lon,
+    tracking.source==="manual" || (tracking.source==="gps" && !tracking.error));
 
   const [pt, setPt] = useState<Pt>({ x: 0.5, y: 0.5, pressure: 0 });
   const [hasUnlockedAudio, setHasUnlockedAudio] = useState(false);
@@ -265,7 +286,7 @@ export default function SkyInstrument({
     [activePageId],
   );
   const rawWind = clamp01(weather.windMps / 20);
-  const conditions = useMemo(() => precipitation(weather), [weather]);
+  const conditions = useMemo(() => precipitation(weather,local.ground), [weather,local.ground]);
   const currentRainMm = conditions.mm;
   const rawRain = conditions.intensity;
   const rawHumidity = clamp01(weather.humidityPct / 100);
@@ -377,10 +398,33 @@ export default function SkyInstrument({
         : "fallback";
   const trafficReliable = manMadeAir.roadStatus === "live" && Boolean(manMadeAir.road);
 
+  const sources = useMemo<Record<Layer,Signal>>(()=>{
+    const storm:Signal={level:conditions.storm?1:0,status:weatherSourceStatus,
+      note:conditions.storm?"Storm code • synthetic event":"No storm signal"};
+    const wind = weather.status==="live" && weather.latitude===tracking.location.lat && weather.longitude===tracking.location.lon
+      ? clamp01(weather.windMps/8) : 0;
+    return { lightning:storm,thunder:storm,geology:local.geology,wildlife:local.wildlife,
+      waterways:local.waterways,tides:local.tides,waves:{...local.waves,level:local.shore*wind} };
+  },[conditions,local,weather,weatherSourceStatus,tracking.location]);
+  const localLevels = useMemo(()=>{
+    const value={...zero};
+    for(const id of layers) value[id]=sources[id].level*(mixLevels[id]??100)/100;
+    return value;
+  },[sources,mixLevels]);
   const diagnosticsRows: DiagnosticRow[] = useMemo(() => {
     const fmtPercent = (value: number) => `${Math.round(value * 100)}%`;
     const fmtNumber = (value: number, digits = 2) => value.toFixed(digits);
     const rows: DiagnosticRow[] = [
+      ...layers.map((id):DiagnosticRow=>({
+        category:id==="tides"||id==="waterways"||id==="waves"?"Water":"Weather values",
+        label:names[id],raw:sources[id].note,userControl:fmtPercent((mixLevels[id]??100)/100),
+        effective:fmtPercent(audioMonitor[id]?localLevels[id]:0),source:sources[id].status,
+        note:sources[id].stamp?"Source update "+new Date(sources[id].stamp!).toISOString():"No substitute audio when unavailable",
+      })),
+      {category:"Weather values",label:"Surface and trend",raw:conditions.surface+" • "+conditions.kind,
+        userControl:"Automatic",effective:conditions.trend.pressure.toFixed(2)+" hPa/h • "+conditions.trend.temp.toFixed(2)+" °C/h",
+        source:weatherSourceStatus,note:"Ground from snow depth or mapped surface • change index "+conditions.change.toFixed(2)},
+
       {
         category: "Weather values",
         label: "Wind",
@@ -464,7 +508,7 @@ export default function SkyInstrument({
       },
       {
         category: "Mixer levels",
-        label: "Traffic / Train / Harbor",
+        label: "Traffic / Train / Boats",
         raw:
           manMadeAir.roadStatus === "live"
             ? `${Math.round((manMadeAir.road?.relativeFlow ?? 0) * 100)}% road flow`
@@ -497,7 +541,7 @@ export default function SkyInstrument({
       },
     ];
     return rows;
-  }, [birdsMix, chimesMix, currentRainMm, currentTonicHz, effectiveHumidity, effectiveMoon, effectiveRain, effectiveSun, effectiveWind, manMadeAir.road?.relativeFlow, manMadeAir.roadStatus, manMadeMix.air, manMadeMix.bus, manMadeMix.road, manMadeMix.subway, manMadeSourceStatus, moonRawLive, nightFactor, placeBaseHz, rainMix, resolvedAirSignal.normalized.density, resolvedAirSignal.normalized.proximity, roadSourceStatus, sunRawLive, sunMix, weather.humidityPct, weather.isDay, weather.windMps, weatherSourceStatus, windMix, moonMix]);
+  }, [conditions,localLevels,sources,mixLevels,audioMonitor,birdsMix, chimesMix, currentRainMm, currentTonicHz, effectiveHumidity, effectiveMoon, effectiveRain, effectiveSun, effectiveWind, manMadeAir.road?.relativeFlow, manMadeAir.roadStatus, manMadeMix.air, manMadeMix.bus, manMadeMix.road, manMadeMix.subway, manMadeSourceStatus, moonRawLive, nightFactor, placeBaseHz, rainMix, resolvedAirSignal.normalized.density, resolvedAirSignal.normalized.proximity, roadSourceStatus, sunRawLive, sunMix, weather.humidityPct, weather.isDay, weather.windMps, weatherSourceStatus, windMix, moonMix]);
 
   const shouldShowSplash =
     !hasCompletedSplash &&
@@ -526,7 +570,7 @@ export default function SkyInstrument({
     return "rushing";
   }, [chaosTempoBpm]);
 
-  const audioParams = useCallback((nextPt: Pt): AudioEngineSignalPayload & { conditions: Conditions; rainMix: number } => {
+  const audioParams = useCallback((nextPt: Pt): AudioEngineSignalPayload & { conditions: Conditions; rainMix: number; localLevels: Levels } => {
     return {
       ...nextPt,
       latitude: weather.latitude,
@@ -539,7 +583,7 @@ export default function SkyInstrument({
       isDay: weather.isDay,
       moonPhase: weather.moonPhase,
       temperatureC: weather.temperatureC,
-      conditions, rainMix,
+      conditions, rainMix, localLevels,
       rainMm: weather.rainMm,
       precipitationMm: weather.precipitationMm,
       dailyRainMm: weather.dailyRainMm,
@@ -576,7 +620,7 @@ export default function SkyInstrument({
       liveSkyPitchHz: skyPitchHzFromX(lastSkyPointRef.current.x),
       chaosVoiceActive,
     };
-  }, [conditions, rainMix, weather.rainMm, weather.showersMm, activeTouches, birdsMix, chaosBassSequence, chaosPattern, chaosReferenceHz, chaosScaleDegree, chaosTempoBpm, chaosVoiceActive, chimesMix, effectiveHumidity, effectiveMoon, effectiveRain, effectiveSun, effectiveWind, hatPitchSemitones, heldSkyReferenceHz, heldSkyVoices, holdChaos, kickPitchSemitones, manMadeAir.road, manMadeMix.air, octaveShift, performanceMode, placeDroneMix, pulseLock, resolvedAirSignal, skyHold, skyPitchHzFromX, trafficReliable, weather.altitudeM, weather.cloudCover, weather.dailyRainMm, weather.isDay, weather.latitude, weather.longitude, weather.moonPhase, weather.precipitationMm, weather.sunAltitudeDeg, weather.temperatureC]);
+  }, [conditions, rainMix, localLevels, weather.rainMm, weather.showersMm, activeTouches, birdsMix, chaosBassSequence, chaosPattern, chaosReferenceHz, chaosScaleDegree, chaosTempoBpm, chaosVoiceActive, chimesMix, effectiveHumidity, effectiveMoon, effectiveRain, effectiveSun, effectiveWind, hatPitchSemitones, heldSkyReferenceHz, heldSkyVoices, holdChaos, kickPitchSemitones, manMadeAir.road, manMadeMix.air, octaveShift, performanceMode, placeDroneMix, pulseLock, resolvedAirSignal, skyHold, skyPitchHzFromX, trafficReliable, weather.altitudeM, weather.cloudCover, weather.dailyRainMm, weather.isDay, weather.latitude, weather.longitude, weather.moonPhase, weather.precipitationMm, weather.sunAltitudeDeg, weather.temperatureC]);
 
   useEffect(() => {
     if (!isRunning) return;
@@ -853,6 +897,8 @@ export default function SkyInstrument({
   }
 
   function channelDisplayPercent(channelId: string) {
+    if (channelId==="harbor") return 0;
+    if (layers.includes(channelId as Layer)) return audioMonitor[channelId as Layer]?Math.round(localLevels[channelId as Layer]*100):0;
     if (channelId === "wind") return Math.round(effectiveWind * 100);
     if (channelId === "rain") return Math.round(effectiveRain * 100);
     if (channelId === "humidity") return Math.round(effectiveHumidity * 100);
@@ -865,9 +911,11 @@ export default function SkyInstrument({
   }
 
   function channelStatusText(channelId: string) {
+    if (layers.includes(channelId as Layer)) return sources[channelId as Layer].note;
+    if (channelId==="harbor") return "No vessel feed";
     if (channelId === "rain") {
       if (weather.status !== "live") return "Weather unavailable";
-      return conditions.kind + (conditions.trace ? " • trace" : " • " + conditions.mm.toFixed(2) + " mm");
+      return conditions.kind + " • " + conditions.surface + " surface" + (conditions.trace ? " • trace" : " • " + conditions.mm.toFixed(2) + " mm");
     }
     if (channelId === "sun") {
       if (weather.isDay) {
@@ -929,7 +977,7 @@ export default function SkyInstrument({
       }
       return "Traffic unavailable: failed to fetch TomTom signal";
     }
-    if (channelId === "train" || channelId === "harbor") {
+    if (channelId === "train") {
       return "Manual texture • Not Live";
     }
     return "Manual texture";
@@ -959,7 +1007,7 @@ export default function SkyInstrument({
         transition: "background 900ms ease, filter 900ms ease",
       }}
     >
-      <WeatherScene weather={weather} />
+      <WeatherScene weather={weather} lightning={audioMonitor.lightning ? localLevels.lightning : 0} />
       <div
         aria-hidden="true"
         style={{
@@ -1250,7 +1298,7 @@ export default function SkyInstrument({
                 e.stopPropagation();
                 onRequestLocation();
               }}
-              disabled={isRequestingLocation}
+              disabled={isRequestingLocation || (tracking.source==="gps" && !tracking.error)}
               style={{
                 borderRadius: 10,
                 border: "1px solid rgba(255,255,255,0.2)",
@@ -1260,7 +1308,7 @@ export default function SkyInstrument({
                 cursor: isRequestingLocation ? "wait" : "pointer",
               }}
             >
-              {isRequestingLocation ? "Requesting..." : "Request location"}
+              {isRequestingLocation ? "Locating…" : tracking.source==="gps" && !tracking.error ? "Following GPS" : "Follow GPS"}
             </button>
             <div>audio: {isRunning ? "on" : "off"}</div>
             <div>
@@ -1373,6 +1421,7 @@ export default function SkyInstrument({
                     chimes: false,
                     air: false,
                     traffic: false,
+                    geology:false, wildlife:false, lightning:false, thunder:false, tides:false,waves:false,waterways:false,
                   })
                 }
                 style={{ borderRadius: 8, border: "1px solid rgba(255,255,255,0.2)", background: "rgba(255,255,255,0.08)", color: "white", padding: "6px 10px", fontSize: 12, cursor: "pointer" }}
@@ -1390,6 +1439,7 @@ export default function SkyInstrument({
                     chimes: false,
                     air: false,
                     traffic: false,
+                    geology:true, wildlife:false, lightning:true, thunder:true, tides:false,waves:false,waterways:false,
                   })
                 }
                 style={{ borderRadius: 8, border: "1px solid rgba(255,255,255,0.2)", background: "rgba(255,255,255,0.08)", color: "white", padding: "6px 10px", fontSize: 12, cursor: "pointer" }}
@@ -1407,6 +1457,7 @@ export default function SkyInstrument({
                     chimes: true,
                     air: false,
                     traffic: false,
+                    geology:true, wildlife:true, lightning:true, thunder:true, tides:false,waves:false,waterways:false,
                   })
                 }
                 style={{ borderRadius: 8, border: "1px solid rgba(255,255,255,0.2)", background: "rgba(255,255,255,0.08)", color: "white", padding: "6px 10px", fontSize: 12, cursor: "pointer" }}
@@ -1424,6 +1475,7 @@ export default function SkyInstrument({
                     chimes: false,
                     air: true,
                     traffic: true,
+                    geology:false, wildlife:false, lightning:false, thunder:false, tides:false,waves:false,waterways:false,
                   })
                 }
                 style={{ borderRadius: 8, border: "1px solid rgba(255,255,255,0.2)", background: "rgba(255,255,255,0.08)", color: "white", padding: "6px 10px", fontSize: 12, cursor: "pointer" }}
@@ -1712,7 +1764,8 @@ export default function SkyInstrument({
                     type="range"
                     min={0}
                     max={200}
-                    value={mixLevels[channel.id] ?? 100}
+                    disabled={channel.id==="harbor"}
+                    value={channel.id==="harbor"?0:mixLevels[channel.id] ?? 100}
                     onPointerDown={stopMixerPropagation}
                     onPointerMove={stopMixerPropagation}
                     onPointerUp={stopMixerPropagation}
