@@ -91,58 +91,84 @@ function hydrateManualLocation() {
 function persistManualLocation(location: LocationBundle) {
   if (typeof window === "undefined") return;
 
-  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(location));
+  try { window.localStorage.setItem(STORAGE_KEY, JSON.stringify(location)); } catch { /* session only */ }
+}
+
+let watch: number | undefined;
+let generation = 0;
+let denied = false;
+let pending: ReturnType<typeof setTimeout> | undefined;
+function cancelPending() {
+  if (pending !== undefined) clearTimeout(pending);
+  pending = undefined;
+}
+
+function clearWatch() {
+  cancelPending();
+  generation++;
+  if (watch !== undefined) navigator.geolocation.clearWatch(watch);
+  watch = undefined;
 }
 
 function requestCurrentLocation(force = false) {
-  if (state.source === "manual" && !force) {
-    return;
-  }
-
+  if (watch !== undefined || (!force && (denied || state.source === "manual"))) return;
   if (!navigator.geolocation) {
     updateState({ error: "geolocation-unavailable", isRequesting: false });
     return;
   }
-
-  updateState({ isRequesting: true, error: null });
-
-  navigator.geolocation.getCurrentPosition(
-    (pos) => {
+  const id = ++generation;
+  updateState({isRequesting: true, error: null});
+  let lastFix = -Infinity;
+  watch = navigator.geolocation.watchPosition((pos) => {
+    if (id !== generation) return;
+    cancelPending();
+    const { latitude:lat, longitude:lon, accuracy, altitude } = pos.coords;
+    // Ignore jitter and avoid reloading feeds for every GPS fix.
+    const meters = 111195 * Math.hypot(lat-state.location.lat,
+      (lon-state.location.lon)*Math.cos(lat*Math.PI/180));
+    if (state.source === "gps" && !state.error && !state.isRequesting &&
+        meters < Math.max(40, Math.min(accuracy, 150))) return;
+    if (state.source === "manual") {
+      try { window.localStorage.removeItem(STORAGE_KEY); } catch { /* session only */ }
+    }
+    const publish = () => {
+      if (id !== generation) return;
+      lastFix = Date.now();
+      denied = false;
       updateState({
-        location: {
-          ...state.location,
-          lat: pos.coords.latitude,
-          lon: pos.coords.longitude,
-          altitude: pos.coords.altitude ?? state.location.altitude,
-          date: new Date().toISOString().slice(0, 10),
-        },
-        source: "gps",
-        error: null,
-        isRequesting: false,
+        location: { ...defaultBundle, lat, lon, altitude: altitude ?? undefined,
+          date: new Date().toISOString().slice(0,10) },
+        source: "gps", error: null, isRequesting: false,
       });
-    },
-    () => {
-      updateState({ error: "geolocation-denied", isRequesting: false });
-    },
-    { enableHighAccuracy: true, maximumAge: 10_000 }
-  );
+    };
+    // Limit location-driven network requests but retain the final fix after motion stops.
+    const wait = lastFix + 10000 - Date.now();
+    if (wait > 0 && !state.error) pending = setTimeout(publish, wait);
+    else publish();
+  }, (error) => {
+    if (id !== generation) return;
+    cancelPending();
+    if (error.code === 1 || state.source === "manual") {
+      denied = error.code === 1;
+      clearWatch();
+    }
+    updateState({error: error.code === 1 ? "geolocation-denied" : "geolocation-unavailable", isRequesting:false});
+  }, {enableHighAccuracy:true, maximumAge:10000});
 }
 
 function setManualLocation(location: LocationBundle) {
+  clearWatch();
   const next = toManualBundle(location);
   persistManualLocation(next);
   updateState({
-    location: next,
+    location: next, isRequesting:false,
     source: "manual",
     error: null,
   });
 }
 
 function init() {
-  if (isInitialized) return;
-  isInitialized = true;
-
-  hydrateManualLocation();
+  if (!isInitialized) { isInitialized = true; hydrateManualLocation(); }
 
   if (state.source !== "manual") {
     requestCurrentLocation();
@@ -161,6 +187,7 @@ export const useLocation = () => {
 
     return () => {
       listeners.delete(listener);
+      if (!listeners.size) queueMicrotask(() => { if (!listeners.size) clearWatch(); });
     };
   }, []);
 

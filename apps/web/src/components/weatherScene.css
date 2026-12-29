@@ -47,3 +47,16 @@
   background: linear-gradient(transparent, #f3fbff);
   box-shadow: 1px 0 2px #12345666;
 }
+
+.tp-storm-glow {
+  position:absolute; inset:0; pointer-events:none; opacity:0;
+  background:radial-gradient(ellipse at 60% 16%,#dce5ff88,transparent 60%);
+  animation:tp-storm-light 23s ease-in-out infinite;
+}
+@keyframes tp-storm-light {
+  0%,11%,17%,100% {opacity:0}
+  13% {opacity:.32}
+}
+@media (prefers-reduced-motion:reduce) {
+  .tp-storm-glow {display:none}
+}
