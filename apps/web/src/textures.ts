@@ -1,4 +1,5 @@
 import type { Layer } from "./place";
+import { createActivityMeter } from "./lib/mixerActivity.ts";
 export const period = 23;
 
 // Synthetic environmental textures, built lazily. Storm voices share one clock.
@@ -40,7 +41,7 @@ export function texture(layer:Layer, out:Float32Array, rate:number) {
     out[i]=sample*fade;
   }
 }
-export type Voice = {source: AudioBufferSourceNode; gain: GainNode; target:number};
+export type Voice = {source: AudioBufferSourceNode; gain: GainNode; target:number; meter: ReturnType<typeof createActivityMeter>};
 export function setVoice(ctx:AudioContext, master:GainNode, bank:Map<Layer,Voice>, layer:Layer, level:number) {
   let v=bank.get(layer);
   if(!v && level>0) {
@@ -50,9 +51,9 @@ export function setVoice(ctx:AudioContext, master:GainNode, bank:Map<Layer,Voice
     source.buffer=buffer;
     source.loop=true;
     gain.gain.value=0;
-    source.connect(gain); gain.connect(master);
+    source.connect(gain); const meter=createActivityMeter(ctx,gain,master);
     source.start(0,(performance.now()/1000)%period);
-    v={source,gain,target:0};bank.set(layer,v);
+    v={source,gain,target:0,meter};bank.set(layer,v);
   }
   if(!v || v.target===level) return;
   v.target=level;
@@ -60,7 +61,7 @@ export function setVoice(ctx:AudioContext, master:GainNode, bank:Map<Layer,Voice
   if(!level) {
     bank.delete(layer);
     const old=v;
-    old.source.onended=()=>{old.source.disconnect();old.gain.disconnect();};
+    old.source.onended=()=>{old.source.disconnect();old.gain.disconnect();old.meter.node.disconnect();};
     old.source.stop(ctx.currentTime+0.2);
   }
 }

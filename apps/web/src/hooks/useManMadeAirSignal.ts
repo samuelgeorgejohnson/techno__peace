@@ -35,13 +35,15 @@ function parseSignalsPayload(payload: unknown): AirSignalState {
   }
 
   const typed = payload as Partial<ServerSignalsPayload>;
-  const air = typed.manMade?.air ?? null;
-  const road = typed.manMade?.road ?? null;
+  const candidateAir = typed.manMade?.air;
+  const validLayer=(v:unknown):boolean=>typeof v==="object"&&v!==null&&["density","proximity","motion","tension","brightness","pulseRate"].every(k=>typeof (v as Record<string,unknown>)[k]==="number"&&Number.isFinite((v as Record<string,number>)[k]));
+  const air=candidateAir&&Number.isFinite(candidateAir.count)&&candidateAir.count>=0&&validLayer(candidateAir.normalized)?candidateAir:null;
+  const road=typed.manMade?.road&&validLayer(typed.manMade.road.normalized)?typed.manMade.road:null;
   const status = typed.meta?.airStatus;
   const roadStatus = typed.meta?.roadStatus;
 
   const normalizedRoadStatus =
-    roadStatus === "live" || roadStatus === "unavailable" ? roadStatus : "error";
+    roadStatus === "live" && road ? "live" : roadStatus === "unavailable" ? "unavailable" : "error";
   const roadError = typed.meta?.roadError;
 
   if (status === "live" && air) {
@@ -75,53 +77,43 @@ function parseSignalsPayload(payload: unknown): AirSignalState {
   };
 }
 
-export function useManMadeAirSignal(latitude: number, longitude: number) {
+export function useManMadeAirSignal(latitude: number, longitude: number, enabled=true) {
   const [state, setState] = useState<AirSignalState>(DEFAULT_STATE);
 
   const lat = useMemo(() => clampCoord(latitude, -90, 90), [latitude]);
   const lon = useMemo(() => clampCoord(longitude, -180, 180), [longitude]);
 
+  const key=enabled?lat.toFixed(3)+","+lon.toFixed(3):"";
+  const [stateKey,setStateKey]=useState("");
   useEffect(() => {
-    const controller = new AbortController();
-
-    async function loadSignal() {
-      setState((current) => ({
-        ...current,
-        status: current.status === "live" ? "live" : "loading",
-        roadStatus: current.roadStatus === "live" ? "live" : "loading",
-      }));
-
-      const query = new URLSearchParams({ lat: lat.toString(), lon: lon.toString() });
-
-      try {
-        const response = await fetch(`/signals?${query.toString()}`, {
-          signal: controller.signal,
-        });
-
-        if (!response.ok) {
-          throw new Error(`signals-http-${response.status}`);
-        }
-
-        const payload = (await response.json()) as unknown;
-        setState(parseSignalsPayload(payload));
-      } catch (error) {
-        if (controller.signal.aborted) return;
-
-        setState({
-          status: "error",
-          air: null,
-          error: error instanceof Error ? error.message : "signals-fetch-failed",
-          roadStatus: "error",
-          road: null,
-          roadError: error instanceof Error ? error.message : "signals-fetch-failed",
-        });
-      }
+    if(!key){setStateKey("");setState(DEFAULT_STATE);return;}
+    const controller=new AbortController();
+    let busy=false;
+    setStateKey(key);setState({...DEFAULT_STATE,status:"loading",roadStatus:"loading"});
+    async function loadSignal(){
+      if(busy||controller.signal.aborted)return;
+      busy=true;
+      const request=new AbortController();
+      const cancel=()=>request.abort();controller.signal.addEventListener("abort",cancel);
+      const timeout=window.setTimeout(cancel,25000);
+      const query = new URLSearchParams({lat:lat.toFixed(3),lon:lon.toFixed(3)});
+      // Public backend origin only, never a provider API key.
+      const origin=(import.meta.env.VITE_SIGNALS_API_ORIGIN??"").replace(/\/$/,"");
+      try{
+        const response=await fetch(`${origin}/signals?${query}`,{signal:request.signal});
+        if(!response.ok)throw new Error(`signals-http-${response.status}`);
+        if(!response.headers.get("content-type")?.includes("application/json"))throw new Error("signals-api-not-json");
+        const next=parseSignalsPayload(await response.json());
+        if(!controller.signal.aborted)setState(next);
+      }catch(error){
+        if(!controller.signal.aborted)setState({status:"error",air:null,roadStatus:"error",road:null,error:error instanceof Error?error.message:"signals-fetch-failed"});
+      }finally{busy=false;window.clearTimeout(timeout);controller.signal.removeEventListener("abort",cancel);}
     }
-
     void loadSignal();
-
-    return () => controller.abort();
-  }, [lat, lon]);
-
-  return state;
+    const poll=window.setInterval(()=>{if(!document.hidden)void loadSignal();},90000);
+    const resume=()=>{if(!document.hidden)void loadSignal();};
+    document.addEventListener("visibilitychange",resume);
+    return ()=>{controller.abort();window.clearInterval(poll);document.removeEventListener("visibilitychange",resume);};
+  },[key]);
+  return stateKey===key?state:DEFAULT_STATE;
 }

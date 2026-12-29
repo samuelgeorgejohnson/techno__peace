@@ -1,8 +1,9 @@
+import { createActivityMeter } from "../lib/mixerActivity";
 import { renderWind, windLevel } from "../wind";
 import { layers, type Levels } from "../place";
 import { setVoice, type Voice } from "../textures";
 import { renderWeather, weatherGain as precipitationGain, type Conditions } from "../precipitation";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { AudioEngineSignalPayload, ChaosLaneId } from "@technopeace/codex-data/types/SignalPayload";
 
 function clamp(x: number, lo = 0, hi = 1) {
@@ -58,20 +59,8 @@ export function triggerChaosHiHat(
   source.stop(startTime + duration + 0.005);
 }
 
-export function derivePlaceBaseFrequency(latitude: number, longitude: number) {
-  const lat = clamp((latitude + 90) / 180);
-  const lon = clamp((longitude + 180) / 360);
-  const seedA = fractional(Math.sin((latitude + 90) * 12.9898 + (longitude + 180) * 78.233) * 43758.5453);
-  const seedB = fractional(Math.sin((latitude + 90) * 39.3467 + (longitude + 180) * 11.1351) * 19642.349);
-
-  const modeSteps = [0, 2, 3, 5, 7, 8, 10];
-  const degree = modeSteps[Math.floor(seedA * modeSteps.length)];
-  const octave = 2 + Math.floor((0.58 * lat + 0.42 * lon) * 3);
-  const baseMidi = 36 + octave * 12 + degree;
-  const microDetuneCents = (seedB - 0.5) * 14;
-
-  return 440 * Math.pow(2, (baseMidi - 69) / 12) * Math.pow(2, microDetuneCents / 1200);
-}
+export { derivePlaceBaseFrequency } from "../lib/placeTuning";
+import { derivePlaceBaseFrequency } from "../lib/placeTuning";
 
 export type AudioMonitorState = Record<keyof Levels, boolean> & {
   baseDrone: boolean;
@@ -111,6 +100,8 @@ export function useAudioEngine() {
     key: string; source: AudioBufferSourceNode; fade: GainNode;
   } | null>(null);
   const bank = useRef(new Map<keyof Levels,Voice>());
+  const meters=useRef(new Map<string,ReturnType<typeof createActivityMeter>>());
+  const pendingStart=useRef<Promise<void>|null>(null);
   const windPan = useRef<StereoPannerNode | null>(null);
   const rainGainRef = useRef<GainNode | null>(null);
   const celestialGainRef = useRef<GainNode | null>(null);
@@ -181,6 +172,7 @@ export function useAudioEngine() {
   });
 
   function resetGraph() {
+    meters.current.clear();
     subRef.current = null;
     infraRootRef.current = null;
     infraOctaveRef.current = null;
@@ -270,7 +262,14 @@ export function useAudioEngine() {
     return ctx;
   }
 
-  async function start() {
+  function start() {
+    if(pendingStart.current)return pendingStart.current;
+    const task=startGraph();
+    pendingStart.current=task;
+    void task.finally(()=>{if(pendingStart.current===task)pendingStart.current=null;}).catch(()=>{});
+    return task;
+  }
+  async function startGraph() {
     if (stopTimeoutRef.current !== null) {
       window.clearTimeout(stopTimeoutRef.current);
       stopTimeoutRef.current = null;
@@ -279,12 +278,14 @@ export function useAudioEngine() {
     if (startedRef.current) {
       const ctx = ensureContext();
       if (ctx.state !== "running") await ctx.resume();
-      setIsRunning(ctx.state === "running");
+      if(ctx.state!=="running")throw new Error("Audio was not resumed");
+      setIsRunning(true);
       return;
     }
 
     const ctx = ensureContext();
     if (ctx.state !== "running") await ctx.resume();
+    if(ctx.state!=="running" || ctxRef.current!==ctx)throw new Error("Audio was not resumed");
 
     const masterGain = ctx.createGain();
     masterGain.gain.value = 0.0001;
@@ -583,8 +584,8 @@ export function useAudioEngine() {
 
     windPan.current = ctx.createStereoPanner();
     windGain.connect(windPan.current);
-    windPan.current.connect(masterGain);
-    rainGain.connect(masterGain);
+    meters.current.set("wind",createActivityMeter(ctx,windPan.current,masterGain));
+    meters.current.set("rain",createActivityMeter(ctx,rainGain,masterGain));
 
     airNoiseSrc.connect(airNoiseFilter);
     airNoiseFilter.connect(airNoiseGain);
@@ -599,18 +600,15 @@ export function useAudioEngine() {
     chimeFilter.connect(chimeGain);
     chimeGain.connect(celestialGain);
 
-    noiseSrc.connect(trafficFilter);
+    // Traffic is sparse passing events, not a constant noise feed.
     trafficFilter.connect(trafficGain);
     noiseSrc.connect(chaosHatFilter);
     chaosHatFilter.connect(chaosNoiseGain);
     chaosNoiseGain.connect(chaosHatGain);
 
-    baseDroneGain.connect(masterGain);
-
-    celestialGain.connect(masterGain);
-    lifeGain.connect(masterGain);
-    airGain.connect(masterGain);
-    trafficGain.connect(masterGain);
+    for(const [id,bus] of [["placeDrone",baseDroneGain],["chimes",celestialGain],["birds",lifeGain],["air",airGain],["traffic",trafficGain]] as const) {
+      meters.current.set(id,createActivityMeter(ctx,bus,masterGain));
+    }
     chaosKickGain.connect(chaosBassFilter);
     chaosBassFilter.connect(chaosGain);
     chaosHatGain.connect(chaosGain);
@@ -689,6 +687,7 @@ export function useAudioEngine() {
     const isChaosPerformance = p.performanceMode === "chaos";
     const isChaosMode = isChaosPerformance || Boolean(p.holdChaos);
     const trafficReliable = p.trafficReliable === true;
+    const trafficTrim=clamp(p.trafficMix??1,0,2);
 
     const placeBaseHz = derivePlaceBaseFrequency(p.latitude, p.longitude);
     const effectiveBaseHz = placeBaseHz * Math.pow(2, clamp(p.octaveShift ?? 0, -2, 2));
@@ -782,7 +781,7 @@ export function useAudioEngine() {
 
     const trafficFromPayload = p.road;
     const trafficDensityColor = clamp(trafficFromPayload?.normalized?.density ?? 0.35);
-    const trafficDensity = clamp(trafficFromPayload?.normalized?.density ?? 0.2 + 0.45 * dayness);
+    const trafficDensity = trafficReliable ? clamp(trafficFromPayload?.normalized?.density ?? 0) : 0;
     const flow = clamp(trafficFromPayload?.normalized?.motion ?? 0.2 + trafficDensity * 0.7);
     const proximity = clamp(trafficFromPayload?.normalized?.proximity ?? 0.2 + trafficDensity * 0.6);
     const delay = clamp(0.15 + (1 - flow) * 0.18 + trafficDensity * 0.12);
@@ -891,8 +890,8 @@ export function useAudioEngine() {
       nextAirPassEventRef.current = now + (4 + (1 - airProximity) * 4) * (0.85 + Math.random() * 0.5);
     }
 
-    if (now >= nextTrafficEventRef.current && trafficFilterRef.current) {
-      if (Math.random() < 0.12 + trafficDensity * 0.5) {
+    if (trafficReliable && trafficTrim>0 && trafficDensity>0 && now >= nextTrafficEventRef.current && trafficFilterRef.current) {
+      if (Math.random() < 0.3 + trafficDensity * 0.6) {
         const blip = ctx.createOscillator();
         const blipGain = ctx.createGain();
         const hz = 70 + Math.random() * 180;
@@ -908,8 +907,12 @@ export function useAudioEngine() {
         blipGain.connect(trafficFilterRef.current);
         blip.start(now);
         blip.stop(now + dur + 0.03);
+        blip.onended=()=>{blip.disconnect();blipGain.disconnect();};
       }
-      nextTrafficEventRef.current = now + (1 / pulseRate) * (0.8 + Math.random() * 0.9 + trafficJitter);
+      const localHour=new Date().getHours();
+      const midday=Math.max(0,Math.cos((localHour-13)*Math.PI/12))**2;
+      const eventsPerMinute=(.15+2*midday)*(.2+.8*trafficDensity);
+      nextTrafficEventRef.current=now+Math.max(4,-Math.log(Math.max(1e-9,1-Math.random()))*60/eventsPerMinute);
     }
 
     if (isChaosMode && chaosKickGainRef.current && chaosHatGainRef.current) {
@@ -1128,7 +1131,7 @@ export function useAudioEngine() {
     celestialGainRef.current?.gain.setTargetAtTime(chimeLayerMix * gate(monitorState.chimes), now, 0.2);
     lifeGainRef.current?.gain.setTargetAtTime(lifeMix * gate(monitorState.birds), now, 0.2);
     airGainRef.current?.gain.setTargetAtTime(airLayerMix * gate(monitorState.air), now, 0.16);
-    trafficGainRef.current?.gain.setTargetAtTime(trafficLayerMix * trafficRumbleGain * gate(monitorState.traffic), now, 0.2);
+    trafficGainRef.current?.gain.setTargetAtTime((trafficReliable ? trafficLayerMix * trafficRumbleGain * trafficTrim : 0) * gate(monitorState.traffic), now, 0.2);
     // Chaos percussion is an instrument output, not part of the traffic monitor.
     chaosGainRef.current?.gain.setTargetAtTime(chaosMix, now, 0.08);
     chaosNoiseGainRef.current?.gain.setTargetAtTime(chaosHatNoiseMix, now, 0.08);
@@ -1191,5 +1194,12 @@ export function useAudioEngine() {
     monitorStateRef.current = next;
   }
 
-  return { start, update, stop, isRunning, setAudioMonitorState };
+  const readActivity=useCallback(()=>{
+    const result:Record<string,number>={};
+    if(ctxRef.current?.state!=="running")return result;
+    for(const [id,meter] of meters.current)result[id]=meter.read();
+    for(const [id,voice] of bank.current)result[id]=voice.meter.read();
+    return result;
+  },[]);
+  return { start, update, stop, isRunning, setAudioMonitorState, readActivity };
 }

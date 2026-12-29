@@ -1,0 +1,27 @@
+name: TechnoPeace verification
+on:
+  pull_request:
+  push:
+    branches: [main]
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: node --test apps/web/tests/*.mjs
+      - run: npm run build
+  api:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r apps/api/requirements.txt -r packages/codex-audio/requirements.txt
+      - run: python -m compileall -q apps/api packages/codex-audio/src
+      - run: PYTHONPATH=packages/codex-audio/src python -m unittest discover -s packages/codex-audio/tests

@@ -35,9 +35,9 @@ const SplashIntro = ({ onComplete, sky }: SplashIntroProps) => {
 
   useEffect(() => {
     const timers = phaseSequence.map((value, index) =>
-      window.setTimeout(() => setPhase(value), 900 * index)
+      window.setTimeout(() => setPhase(value), 450 * index)
     );
-    const finish = window.setTimeout(onComplete, 900 * phaseSequence.length + 300);
+    const finish = window.setTimeout(onComplete, 450 * phaseSequence.length + 150);
     return () => {
       timers.forEach(clearTimeout);
       clearTimeout(finish);
@@ -46,6 +46,7 @@ const SplashIntro = ({ onComplete, sky }: SplashIntroProps) => {
 
   return (
     <div className="tp-splash">
+      <button type="button" data-sky-control="true" onClick={onComplete} style={{position:"absolute",top:20,right:20,zIndex:2,padding:"8px 12px",background:"#101d35",border:"1px solid #ffffff55",borderRadius:6,color:"white"}}>Skip intro</button>
       <div
         className={`tp-splash-bg phase-${phase}`}
         style={{

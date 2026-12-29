@@ -831,3 +831,21 @@ body {
     grid-template-columns: 1fr;
   }
 }
+
+/* TechnoPeace public atlas and draft editorial pages. */
+.tp-atlas-wrap{max-width:960px;margin:auto;display:grid;gap:1.4rem}
+.tp-atlas-map{height:clamp(300px,52vw,480px);width:100%;border:1px solid #9eb8cf50;background:#112637;border-radius:12px;overflow:hidden}
+.tp-atlas-panel{border-top:1px solid #bfd5ec42;padding:1.5rem 0;line-height:1.65}
+.tp-atlas-panel h2{font-weight:600;font-size:clamp(1.3rem,3vw,1.9rem)}
+.tp-atlas-panel audio{width:100%;max-width:520px}
+.tp-atlas-pin{color:#fff;background:#204d57;border:2px solid #fff;box-shadow:0 0 0 5px #65c5c940;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;text-decoration:none;font-size:17px}
+.tp-atlas-prompt{position:absolute;inset:0;display:grid;align-content:center;justify-items:center;gap:1rem;padding:2rem;text-align:center;background:#0a1425}
+.tp-atlas-prompt p{max-width:450px}
+.tp-site-home:not(.tp-landing) .tp-site-hero-bg{background:radial-gradient(ellipse at 50% 70%,#224b5c,transparent 70%),linear-gradient(#060f22,#0a2338)}
+.tp-landing .tp-site-hero-stage{min-height:100svh;padding-bottom:clamp(120px,28svh,340px)}
+.tp-landing .tp-site-nav-shell .tp-site-nav{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px 18px}
+.tp-landing .tp-site-nav-link{padding:6px 0;font-size:clamp(12px,1.4vw,15px)}
+.tp-landing .tp-site-hero-content{max-width:720px}
+.tp-landing .tp-site-primary{display:inline-flex;font-weight:700;min-height:44px;align-items:center}
+.tp-landing .tp-site-secondary{display:inline-flex;min-height:44px;align-items:center}
+@media (max-width:600px){.tp-landing .tp-site-nav-shell{align-items:flex-start}.tp-landing .tp-site-nav-shell .tp-site-nav{gap:3px 13px}.tp-landing .tp-site-hero-content{padding:12px}.tp-landing .tp-site-hero-stage{padding-bottom:clamp(110px,25svh,220px)}}

@@ -13,20 +13,23 @@ export function km(a:Point,b:Point) {
   return 12742*Math.asin(Math.sqrt(unit(d)));
 }
 
-type Quake = {properties?:{type:string;time:number;mag:number};geometry?:{coordinates:number[]}};
+type Quake = {properties?:{type:string;time:number;mag:number;magType?:string};geometry?:{coordinates:number[]}};
 export function earthquakes(feed:{metadata?:{generated:number};features?:Quake[]}, here:Point, now:number):Signal {
   const stamp = feed.metadata?.generated;
   if (!stamp || now-stamp>600000 || !Array.isArray(feed.features)) return silent("USGS feed stale or missing");
   let result:Signal={level:0,stamp,status:"live",note:"USGS • no earthquakes within 150 km in the last hour"};
+  let count=0;
   for (const q of feed.features) {
     const p=q.properties, [lon,lat,depth]=q.geometry?.coordinates??[];
     if (p?.type!=="earthquake" || ![p.time,p.mag,lat,lon].every(Number.isFinite)) continue;
     const distance=km(here,{lat,lon}), age=(now-p.time)/3600000;
     if (distance>=150 || age<0 || age>=1) continue;
+    count++;
     const level=unit((p.mag+2)/7)*(1-distance/150)*(1-age);
     if (level>result.level) result={level,stamp,status:"live",
-      note:"USGS • M"+p.mag.toFixed(1)+" • "+distance.toFixed(1)+" km away • "+(Number.isFinite(depth)?depth+" km deep • ":"")+new Date(p.time).toISOString()};
+      note:"M"+p.mag.toFixed(1)+(p.magType?" ("+p.magType+")":"")+" • "+distance.toFixed(1)+" km away • "+(Number.isFinite(depth)?depth+" km deep • ":"")+new Date(p.time).toISOString()};
   }
+  if(count)result.note="USGS • "+count+" report"+(count===1?"":"s")+" within 150 km / 1 h • strongest mapped activity: "+result.note;
   return result;
 }
 

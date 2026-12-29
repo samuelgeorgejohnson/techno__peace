@@ -52,6 +52,7 @@ export type AudioEngineSignalPayload = Omit<CurrentWeatherSignalPayload, "status
   performanceMode?: "sky" | "chaos";
   chaosTempoBpm?: number;
   trafficReliable?: boolean;
+  trafficMix?: number;
   chaosPattern?: ChaosPattern;
   pulseLock?: boolean;
   holdChaos?: boolean;

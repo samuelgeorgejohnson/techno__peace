@@ -12,6 +12,8 @@ import { useCurrentWeatherSignal } from "../hooks/useCurrentWeatherSignal";
 import { useManMadeAirSignal } from "../hooks/useManMadeAirSignal";
 import { visualSky, WeatherScene } from "./WeatherScene";
 import SplashIntro from "./SplashIntro";
+import { useCelestialFrame } from "../hooks/useCelestialFrame";
+import { modulationPercent } from "../lib/mixerActivity";
 
 function clamp01(x: number) {
   return Math.max(0, Math.min(1, x));
@@ -224,19 +226,25 @@ export default function SkyInstrument({
   const fadeFrameRef = useRef<number | null>(null);
   const chaosLongPressTimersRef = useRef<Map<number, number>>(new Map());
   const chaosLongPressConsumedRef = useRef<Set<string>>(new Set());
-  const { start, update, isRunning, setAudioMonitorState } = useAudioEngine();
+  const { start, update, isRunning, setAudioMonitorState, readActivity } = useAudioEngine();
   const weather = useCurrentWeatherSignal();
+  const astronomy=useCelestialFrame(weather.latitude,weather.longitude);
   const tracking = useLocation();
   const local = useLocalSignals(tracking.location.lat,tracking.location.lon,
     tracking.source==="manual" || (tracking.source==="gps" && !tracking.error));
 
   const [pt, setPt] = useState<Pt>({ x: 0.5, y: 0.5, pressure: 0 });
   const [hasUnlockedAudio, setHasUnlockedAudio] = useState(false);
+  const [isUnlocking,setIsUnlocking]=useState(false);
+  const unlockingRef=useRef(false);
+  const [unlockError,setUnlockError]=useState("");
+  const [activity,setActivity]=useState<Record<string,number>>({});
   const [isDragging, setIsDragging] = useState(false);
   const [mixerOpen, setMixerOpen] = useState(false);
   const [activePageId, setActivePageId] = useState(initialMixerPages[0].id);
   const [mixLevels, setMixLevels] = useState<Record<string, number>>(INITIAL_MIX_LEVELS);
   const [hasCompletedSplash, setHasCompletedSplash] = useState(false);
+  const completeSplash=useCallback(()=>setHasCompletedSplash(true),[]);
   const [isCompactHud, setIsCompactHud] = useState(false);
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
   const [performanceMode, setPerformanceMode] = useState<"sky" | "chaos">("sky");
@@ -262,7 +270,7 @@ export default function SkyInstrument({
   const nextVoiceIdRef = useRef(1);
   const latestPointRef = useRef(pt);
   const lastSkyPointRef = useRef(pt);
-  const manMadeAir = useManMadeAirSignal(weather.latitude, weather.longitude);
+  const manMadeAir = useManMadeAirSignal(weather.latitude, weather.longitude, tracking.source!=="default" && !tracking.error);
 
   const overlayVisible = useMemo(() => !hasUnlockedAudio, [hasUnlockedAudio]);
 
@@ -289,7 +297,7 @@ export default function SkyInstrument({
   const conditions = useMemo(() => precipitation(weather,local.ground), [weather,local.ground]);
   const currentRainMm = conditions.mm;
   const rawRain = conditions.intensity;
-  const rawHumidity = clamp01(weather.humidityPct / 100);
+  const rawHumidity = weather.status==="live" ? clamp01(weather.humidityPct / 100) : 0;
   const windMix = (mixLevels.wind ?? 100) / 100;
   const rainMix = (mixLevels.rain ?? 100) / 100;
   const humidityMix = (mixLevels.humidity ?? 100) / 100;
@@ -298,13 +306,12 @@ export default function SkyInstrument({
   const placeDroneMix = (mixLevels.placeDrone ?? 100) / 100;
   const birdsMix = (mixLevels.birds ?? 100) / 100;
   const chimesMix = (mixLevels.chimes ?? 100) / 100;
-  const moonIllumination =
-    weather.moonPhase <= 0.5 ? weather.moonPhase * 2 : (1 - weather.moonPhase) * 2;
+  const moonIllumination = astronomy.moon.illumination;
   const moonLightFactor = clamp01(moonIllumination);
   const clearSkyFactor = clamp01(1 - weather.cloudCover);
-  const nightFactor = clamp01((-weather.sunAltitudeDeg + 6) / 24);
-  const sunRawLive = clamp01((weather.sunAltitudeDeg + 8) / 58) * (weather.isDay ? 1 : 0.2);
-  const moonRawLive = clamp01((0.25 + 0.75 * moonIllumination) * nightFactor);
+  const nightFactor = clamp01((-astronomy.sun.altitudeDeg + 6) / 24);
+  const sunRawLive = astronomy.sun.altitudeDeg>=0 ? clamp01((astronomy.sun.altitudeDeg+8)/58) : 0;
+  const moonRawLive = astronomy.moon.altitudeDeg>=0 ? clamp01(moonIllumination*(.25+.75*nightFactor)) : 0;
   const effectiveSun = clampRange(sunRawLive * sunMix, 0, 2);
   const effectiveMoon = clampRange(moonRawLive * moonMix, 0, 2);
   const celestialMix: CelestialMixerState = useMemo(
@@ -326,8 +333,8 @@ export default function SkyInstrument({
   const celestialSignals: CelestialSignals = useMemo(
     () => ({
       sun: {
-        altitudeDeg: weather.sunAltitudeDeg,
-        azimuthDeg: 180,
+        altitudeDeg: astronomy.sun.altitudeDeg,
+        azimuthDeg: astronomy.sun.azimuthDeg,
         dayProgress: clamp01((weather.sunAltitudeDeg + 90) / 180),
         isDay: weather.isDay,
         normalized: {
@@ -340,11 +347,11 @@ export default function SkyInstrument({
         },
       },
       moon: {
-        altitudeDeg: -weather.sunAltitudeDeg,
-        azimuthDeg: 0,
+        altitudeDeg: astronomy.moon.altitudeDeg,
+        azimuthDeg: astronomy.moon.azimuthDeg,
         phase: weather.moonPhase,
-        visible: !weather.isDay,
-        illumination: moonIllumination,
+        visible: astronomy.moon.altitudeDeg>=0,
+        illumination: astronomy.moon.illumination,
         normalized: {
           presence: moonRawLive,
           motion: effectiveMoon,
@@ -355,7 +362,7 @@ export default function SkyInstrument({
         },
       },
     }),
-    [effectiveMoon, effectiveSun, moonIllumination, moonRawLive, weather.cloudCover, weather.isDay, weather.moonPhase, weather.sunAltitudeDeg],
+    [astronomy, effectiveMoon, effectiveSun, moonIllumination, moonRawLive, weather.cloudCover, weather.isDay, weather.moonPhase, weather.sunAltitudeDeg],
   );
   const placeBaseHz = useMemo(
     () => derivePlaceBaseFrequency(weather.latitude, weather.longitude),
@@ -375,7 +382,7 @@ export default function SkyInstrument({
     [skyBaseHz],
   );
   const currentTonicHz = placeBaseHz * Math.pow(2, ((pt.x - 0.5) * 24) / 12);
-  const sky = useMemo(() => visualSky(weather), [weather]);
+  const sky = useMemo(() => visualSky(weather,astronomy), [weather,astronomy]);
   const nightness = 1 - sky.dayness;
   const moonSkyLift = clamp01(moonLightFactor * clearSkyFactor);
   const starVisibility = clamp01((0.15 + nightness * 1.1) * clearSkyFactor * (0.35 + moonSkyLift * 0.9));
@@ -389,7 +396,7 @@ export default function SkyInstrument({
     () => manMadeAir.air ?? buildProceduralAirSignal(weather.latitude, weather.longitude, weather.isDay),
     [manMadeAir.air, weather.isDay, weather.latitude, weather.longitude],
   );
-  const manMadeSourceStatus: DiagnosticSourceStatus = manMadeAir.status === "live" ? "live" : "fallback";
+  const manMadeSourceStatus: DiagnosticSourceStatus = manMadeAir.status === "live" ? "live" : "unavailable";
   const roadSourceStatus: DiagnosticSourceStatus =
     manMadeAir.roadStatus === "live"
       ? "live"
@@ -400,7 +407,7 @@ export default function SkyInstrument({
 
   const sources = useMemo<Record<Layer,Signal>>(()=>{
     const storm:Signal={level:conditions.storm?1:0,status:weatherSourceStatus,
-      note:conditions.storm?"Storm code • synthetic event":"No storm signal"};
+      note:conditions.storm?"Storm code • synthetic event; activity only while sounding":"No storm signal"};
     const wind = weather.status==="live" && weather.latitude===tracking.location.lat && weather.longitude===tracking.location.lon
       ? clamp01(weather.windMps/8) : 0;
     return { lightning:storm,thunder:storm,geology:local.geology,wildlife:local.wildlife,
@@ -416,9 +423,9 @@ export default function SkyInstrument({
     const fmtNumber = (value: number, digits = 2) => value.toFixed(digits);
     const rows: DiagnosticRow[] = [
       ...layers.map((id):DiagnosticRow=>({
-        category:id==="tides"||id==="waterways"||id==="waves"?"Water":"Weather values",
+        category:id==="tides"||id==="waterways"||id==="waves"?"Water":id==="geology"?"Geology (USGS reports)":"Weather values",
         label:names[id],raw:sources[id].note,userControl:fmtPercent((mixLevels[id]??100)/100),
-        effective:fmtPercent(audioMonitor[id]?localLevels[id]:0),source:sources[id].status,
+        effective:`${activity[id]??0}% audio activity`,source:sources[id].status,
         note:sources[id].stamp?"Source update "+new Date(sources[id].stamp!).toISOString():"No substitute audio when unavailable",
       })),
       {category:"Weather values",label:"Surface and trend",raw:conditions.surface+" • "+conditions.kind,
@@ -459,7 +466,7 @@ export default function SkyInstrument({
         userControl: fmtPercent(sunMix),
         effective: fmtPercent(effectiveSun / 2),
         source: weatherSourceStatus,
-        note: "sun altitude day-state mapped then scaled by sun slider",
+        note: "Computed Sun altitude controls modulation; raw angular position in mixer",
       },
       {
         category: "Celestial values",
@@ -468,23 +475,23 @@ export default function SkyInstrument({
         userControl: fmtPercent(moonMix),
         effective: fmtPercent(effectiveMoon / 2),
         source: weatherSourceStatus,
-        note: "moon illumination/night factor mapped then scaled by moon slider",
+        note: "Computed Moon illumination and horizon gate; not a measured light level",
       },
       {
         category: "Man-made air values",
         label: "Aircraft density",
-        raw: fmtPercent(resolvedAirSignal.normalized.density),
+        raw: manMadeAir.status==="live"?fmtPercent(resolvedAirSignal.normalized.density):"Unavailable",
         userControl: fmtPercent(manMadeMix.air ?? 1),
-        effective: fmtPercent(resolvedAirSignal.normalized.density * (manMadeMix.air ?? 1)),
+        effective: `${activity.air??0}% audio activity`,
         source: manMadeSourceStatus,
         note: "live aircraft density from signal path with air slider mix",
       },
       {
         category: "Man-made air values",
         label: "Aircraft proximity",
-        raw: fmtPercent(resolvedAirSignal.normalized.proximity),
+        raw: manMadeAir.status==="live"?fmtPercent(resolvedAirSignal.normalized.proximity):"Unavailable",
         userControl: fmtPercent(manMadeMix.air ?? 1),
-        effective: fmtPercent(resolvedAirSignal.normalized.proximity * (manMadeMix.air ?? 1)),
+        effective: `${activity.air??0}% audio activity`,
         source: manMadeSourceStatus,
         note: "nearby aircraft presence used for air tone/noise drive",
       },
@@ -518,7 +525,7 @@ export default function SkyInstrument({
         source: roadSourceStatus,
         note:
           manMadeAir.roadStatus === "live"
-            ? "traffic uses real TomTom road flow only (no simulation)"
+            ? "traffic uses TomTom flow-speed data as a sonification proxy (not a vehicle count)"
             : "traffic unavailable when TomTom signal cannot be fetched",
       },
       {
@@ -541,11 +548,9 @@ export default function SkyInstrument({
       },
     ];
     return rows;
-  }, [conditions,localLevels,sources,mixLevels,audioMonitor,birdsMix, chimesMix, currentRainMm, currentTonicHz, effectiveHumidity, effectiveMoon, rainTarget, effectiveSun, effectiveWind, manMadeAir.road?.relativeFlow, manMadeAir.roadStatus, manMadeMix.air, manMadeMix.bus, manMadeMix.road, manMadeMix.subway, manMadeSourceStatus, moonRawLive, nightFactor, placeBaseHz, rainMix, resolvedAirSignal.normalized.density, resolvedAirSignal.normalized.proximity, roadSourceStatus, sunRawLive, sunMix, weather.humidityPct, weather.isDay, weather.windMps, weatherSourceStatus, windMix, moonMix]);
+  }, [activity,conditions,localLevels,sources,mixLevels,audioMonitor,birdsMix, chimesMix, currentRainMm, currentTonicHz, effectiveHumidity, effectiveMoon, rainTarget, effectiveSun, effectiveWind, manMadeAir.road?.relativeFlow, manMadeAir.roadStatus, manMadeMix.air, manMadeMix.bus, manMadeMix.road, manMadeMix.subway, manMadeSourceStatus, moonRawLive, nightFactor, placeBaseHz, rainMix, resolvedAirSignal.normalized.density, resolvedAirSignal.normalized.proximity, roadSourceStatus, sunRawLive, sunMix, weather.humidityPct, weather.isDay, weather.windMps, weatherSourceStatus, windMix, moonMix]);
 
-  const shouldShowSplash =
-    !hasCompletedSplash &&
-    (weather.status === "live" || weather.status === "fallback" || weather.status === "error");
+  const shouldShowSplash = !hasCompletedSplash;
   const isMobileViewport = typeof window !== "undefined" ? window.innerWidth <= 900 : false;
   const safeInsetTop = "env(safe-area-inset-top, 0px)";
   const safeInsetRight = "env(safe-area-inset-right, 0px)";
@@ -593,7 +598,8 @@ export default function SkyInstrument({
       birdsLevel: birdsMix,
       chimesLevel: chimesMix,
       placeDroneLevel: placeDroneMix,
-      airMix: manMadeMix.air ?? 1,
+      airMix: manMadeAir.status==="live" && resolvedAirSignal.count>0 ? manMadeMix.air ?? 1 : 0,
+      trafficMix: manMadeMix.road ?? 1,
       air: resolvedAirSignal,
       road: manMadeAir.road,
       performanceMode,
@@ -620,7 +626,7 @@ export default function SkyInstrument({
       liveSkyPitchHz: skyPitchHzFromX(lastSkyPointRef.current.x),
       chaosVoiceActive,
     };
-  }, [conditions, rainMix, localLevels, weather.rainMm, weather.showersMm, activeTouches, birdsMix, chaosBassSequence, chaosPattern, chaosReferenceHz, chaosScaleDegree, chaosTempoBpm, chaosVoiceActive, chimesMix, effectiveHumidity, effectiveMoon, rainTarget, effectiveSun, effectiveWind, hatPitchSemitones, heldSkyReferenceHz, heldSkyVoices, holdChaos, kickPitchSemitones, manMadeAir.road, manMadeMix.air, octaveShift, performanceMode, placeDroneMix, pulseLock, resolvedAirSignal, skyHold, skyPitchHzFromX, trafficReliable, weather.altitudeM, weather.cloudCover, weather.dailyRainMm, weather.isDay, weather.latitude, weather.longitude, weather.moonPhase, weather.precipitationMm, weather.sunAltitudeDeg, weather.temperatureC]);
+  }, [conditions, rainMix, localLevels, weather.rainMm, weather.showersMm, activeTouches, birdsMix, chaosBassSequence, chaosPattern, chaosReferenceHz, chaosScaleDegree, chaosTempoBpm, chaosVoiceActive, chimesMix, effectiveHumidity, effectiveMoon, rainTarget, effectiveSun, effectiveWind, hatPitchSemitones, heldSkyReferenceHz, heldSkyVoices, holdChaos, kickPitchSemitones, manMadeAir.road, manMadeAir.status, manMadeMix.air, manMadeMix.road, octaveShift, performanceMode, placeDroneMix, pulseLock, resolvedAirSignal, skyHold, skyPitchHzFromX, trafficReliable, weather.altitudeM, weather.cloudCover, weather.dailyRainMm, weather.isDay, weather.latitude, weather.longitude, weather.moonPhase, weather.precipitationMm, weather.sunAltitudeDeg, weather.temperatureC]);
 
   useEffect(() => {
     if (!isRunning) return;
@@ -896,18 +902,19 @@ export default function SkyInstrument({
     });
   }
 
+  useEffect(()=>{
+    if(!isRunning||(!mixerOpen&&!diagnosticsOpen)){setActivity({});return;}
+    const sample=()=>setActivity(readActivity());
+    sample(); const timer=window.setInterval(sample,85);
+    return ()=>window.clearInterval(timer);
+  },[isRunning,mixerOpen,diagnosticsOpen,readActivity]);
+
   function channelDisplayPercent(channelId: string) {
-    if (channelId==="harbor") return 0;
-    if (layers.includes(channelId as Layer)) return audioMonitor[channelId as Layer]?Math.round(localLevels[channelId as Layer]*100):0;
-    if (channelId === "wind") return Math.round(effectiveWind * 100);
-    if (channelId === "rain") return Math.round(rainTarget / 0.36 * 100);
-    if (channelId === "humidity") return Math.round(effectiveHumidity * 100);
-    if (channelId === "sun") return Math.round((celestialMix.sun ?? 1) * 100);
-    if (channelId === "moon") return Math.round((celestialMix.moon ?? 1) * 100);
-    if (channelId === "birds") return Math.round(clampRange((weather.isDay ? 1 : 0.2) * birdsMix, 0, 2) * 100);
-    if (channelId === "chimes") return Math.round(clampRange((0.35 + 0.65 * nightFactor) * chimesMix, 0, 2) * 100);
-    if (channelId === "air") return Math.round(resolvedAirSignal.normalized.density * 100);
-    return mixLevels[channelId] ?? 100;
+    if(!isRunning||channelId==="harbor"||channelId==="train")return 0;
+    if(channelId==="humidity")return modulationPercent(effectiveHumidity,weather.status==="live");
+    if(channelId==="sun")return modulationPercent(effectiveSun,astronomy.sun.altitudeDeg>=0);
+    if(channelId==="moon")return modulationPercent(effectiveMoon,astronomy.moon.altitudeDeg>=0);
+    return activity[channelId]??0;
   }
 
   function channelStatusText(channelId: string) {
@@ -918,29 +925,10 @@ export default function SkyInstrument({
       if (weather.status !== "live") return "Weather unavailable";
       return (tracking.source==="default" ? "NYC default • " : "") + conditions.kind + " • " + conditions.surface + " surface" + (conditions.trace ? " • trace" : " • " + conditions.mm.toFixed(2) + " mm");
     }
-    if (channelId === "sun") {
-      if (weather.isDay) {
-        return `Live: altitude ${weather.sunAltitudeDeg.toFixed(0)}° • raw ${Math.round(sunRawLive * 100)}%`;
-      }
-      return `Live: below horizon ${Math.abs(weather.sunAltitudeDeg).toFixed(0)}° • twilight ${Math.round(sunRawLive * 100)}%`;
-    }
-    if (channelId === "moon") {
-      const phaseLabel =
-        weather.moonPhase < 0.1 || weather.moonPhase > 0.9
-          ? "new moon"
-          : weather.moonPhase < 0.4
-            ? "waxing"
-          : weather.moonPhase < 0.6
-              ? "full moon window"
-              : weather.moonPhase < 0.9
-                ? "waning"
-                : "new moon";
-      return `${weather.isDay ? "Day sky" : "Night sky"} • ${phaseLabel} • raw ${Math.round(moonRawLive * 100)}%`;
-    }
+    if(channelId==="sun")return `Computed altitude ${astronomy.sun.altitudeDeg.toFixed(1)}° • azimuth ${astronomy.sun.azimuthDeg.toFixed(1)}°`;
+    if(channelId==="moon")return `Computed altitude ${astronomy.moon.altitudeDeg.toFixed(1)}° • ${Math.round(astronomy.moon.illumination*100)}% illuminated`;
     if (channelId === "air") {
-      if (manMadeAir.status === "loading" || manMadeAir.status === "idle") {
-        return "Air: procedural blend warming up";
-      }
+      if(manMadeAir.status!=="live")return "Aircraft data unavailable • silent";
       if (resolvedAirSignal.count <= 0) {
         return `Air: ${manMadeAir.status === "live" ? "live" : "procedural"} • low activity`;
       }
@@ -961,14 +949,14 @@ export default function SkyInstrument({
       return `${manMadeAir.status === "live" ? "Live" : "Procedural"}: ${resolvedAirSignal.count} aircraft • ${nearestDistance} • ${avgVelocity} • ${doppler}`;
     }
     if (channelId === "birds") {
-      return weather.isDay ? "Live: daytime chirps • dawn boosted" : "Live: reduced at night";
+      return weather.isDay ? "Procedural daytime chirps" : "Procedural chirps • reduced at night";
     }
     if (channelId === "chimes") {
-      return weather.isDay ? "Live: sparse wind chimes" : "Live: sparse night bell tones";
+      return weather.isDay ? "Procedural wind chimes" : "Procedural night chimes";
     }
     if (channelId === "traffic") {
       if (manMadeAir.roadStatus === "live" && manMadeAir.road) {
-        return `Live TomTom: flow ${Math.round((manMadeAir.road.relativeFlow ?? 0) * 100)}% • ${manMadeAir.road.congested ? "congested" : "free-flowing"}`;
+        return `TomTom speed/free-flow ratio: ${Math.round((manMadeAir.road.relativeFlow ?? 0) * 100)}% • ${manMadeAir.road.congested ? "congested" : "free-flowing"}`;
       }
       if (manMadeAir.roadStatus === "unavailable") {
         return "Traffic unavailable: TomTom signal unavailable";
@@ -979,7 +967,7 @@ export default function SkyInstrument({
       return "Traffic unavailable: failed to fetch TomTom signal";
     }
     if (channelId === "train") {
-      return "Manual texture • Not Live";
+      return "No verified rail feed • silent";
     }
     return "Manual texture";
   }
@@ -1755,8 +1743,8 @@ export default function SkyInstrument({
                       color: "rgba(255,255,255,0.82)",
                     }}
                   >
-                    <span>Level</span>
-                    <strong>{mixLevels[channel.id] ?? 100}%</strong>
+                    <span>{["humidity","sun","moon"].includes(channel.id)?"Modulation":"Live audio activity"}</span>
+                    <strong>{channelDisplayPercent(channel.id)}%</strong>
                   </div>
                   <div style={{ fontSize: 12, color: "rgba(255,255,255,0.72)", lineHeight: 1.35 }}>
                     {channelStatusText(channel.id)}
@@ -1766,8 +1754,8 @@ export default function SkyInstrument({
                     type="range"
                     min={0}
                     max={200}
-                    disabled={channel.id==="harbor"}
-                    value={channel.id==="harbor"?0:mixLevels[channel.id] ?? 100}
+                    disabled={channel.id==="harbor"||channel.id==="train"}
+                    value={channel.id==="harbor"||channel.id==="train"?0:mixLevels[channel.id] ?? 100}
                     onPointerDown={stopMixerPropagation}
                     onPointerMove={stopMixerPropagation}
                     onPointerUp={stopMixerPropagation}
@@ -1776,7 +1764,8 @@ export default function SkyInstrument({
                     onChange={(e) =>
                       updateChannelLevel(channel.id, Number(e.currentTarget.value))
                     }
-                    aria-label={`${channel.name} level`}
+                    aria-label={`${channel.name} trim`}
+                    aria-valuetext={`${mixLevels[channel.id]??100}% trim`}
                     style={{ writingMode: "vertical-lr", touchAction:"none", width: "100%", height: 160 }}
                   />
 
@@ -1970,7 +1959,7 @@ export default function SkyInstrument({
 
       {shouldShowSplash && (
         <div style={{ position: "absolute", inset: 0, zIndex: 8 }}>
-          <SplashIntro onComplete={() => setHasCompletedSplash(true)} sky={sky} />
+          <SplashIntro onComplete={completeSplash} sky={sky} />
         </div>
       )}
 
@@ -2005,15 +1994,18 @@ export default function SkyInstrument({
               Place tuning ritual
             </div>
             <div style={{ marginTop: 10, fontSize: 13, opacity: 0.85, lineHeight: 1.4 }}>
-              Location initializes on open. Press the center resonance to tune this place.
+              Listen where you are. Tap Resonance to start sound, then drag across the sky to play.
             </div>
             <button
               type="button"
               onPointerDown={stopMixerEvent}
-              onClick={() => {
-                if (hasUnlockedAudio) return;
-                setHasUnlockedAudio(true);
-                void unlockAndFadeIn();
+              disabled={isUnlocking}
+              onClick={async () => {
+                if (hasUnlockedAudio||unlockingRef.current) return;
+                unlockingRef.current=true;setIsUnlocking(true);setUnlockError("");
+                try{await unlockAndFadeIn();setHasUnlockedAudio(true);}
+                catch{setUnlockError("Audio could not start. Check your device volume, then tap again.");}
+                finally{unlockingRef.current=false;setIsUnlocking(false);}
               }}
               aria-label="Tune place resonance"
               style={{
@@ -2033,8 +2025,9 @@ export default function SkyInstrument({
                 fontSize: 12,
               }}
             >
-              Resonance
+              {isUnlocking?"Starting…":"Resonance"}
             </button>
+            {unlockError&&<p role="alert">{unlockError}</p>}
             <div style={{ marginTop: 12, fontSize: 12, opacity: 0.7 }}>
               Drag after tuning to modulate filter motion while the drone stays continuous.
             </div>

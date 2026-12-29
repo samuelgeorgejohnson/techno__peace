@@ -1,15 +1,17 @@
 import { precipitation } from "../precipitation";
 import { memo, useMemo } from "react";
+import { useCelestialFrame } from "../hooks/useCelestialFrame";
+import { placeInSky, type CelestialFrame } from "../lib/celestial";
 import type { CurrentWeatherSignalPayload } from "@technopeace/codex-data/types/SignalPayload";
 import { getClockSkyFallback, getSkyState } from "./getSkyState";
 import "./weatherScene.css";
 
-export function visualSky(w: CurrentWeatherSignalPayload) {
-  const sun = w.status === "live" ? w : getClockSkyFallback();
+export function visualSky(w: CurrentWeatherSignalPayload, frame?: CelestialFrame) {
+  const sun = frame ? {isDay:frame.sun.altitudeDeg>=0,sunAltitudeDeg:frame.sun.altitudeDeg} : w.status === "live" ? w : getClockSkyFallback();
   return getSkyState({
     isDay: sun.isDay, sunAltitudeDeg: sun.sunAltitudeDeg,
     cloudCover: w.cloudCover, windMps: w.windMps,
-    moonIllumination: 1 - Math.abs(2 * w.moonPhase - 1),
+    moonIllumination: frame?.moon.illumination ?? 1 - Math.abs(2 * w.moonPhase - 1),
   });
 }
 
@@ -44,7 +46,8 @@ function Meadow() {
 export const WeatherScene = memo(function WeatherScene({weather:w, home=false, lightning=1}:{
   weather: CurrentWeatherSignalPayload; home?: boolean; lightning?: number;
 }) {
-  const sky = visualSky(w);
+  const frame = useCelestialFrame(w.latitude,w.longitude);
+  const sky = visualSky(w,frame);
   const light = sky.dayness;
   const cloud = w.cloudCover;
   const conditions = precipitation(w);
@@ -54,8 +57,15 @@ export const WeatherScene = memo(function WeatherScene({weather:w, home=false, l
   return <div aria-hidden="true" className="tp-weather" data-phase={sky.phase}
     style={{background:`linear-gradient(${sky.topColor}, ${sky.midColor} 52%, ${sky.horizonColor} 85%)`}}>
     <div className="tp-glow" style={{opacity:sky.horizonWarmth*(1-cloud*.8)}}/>
-    <div className="tp-orb" style={{top:light>.5 ? (56-40*sky.dayBlue)+"%" : "18%",
-      opacity:(1-cloud)*(light>.5 ? .9 : .55), background:light>.5 ? "#fff0b9":"#dfebff"}}/>
+    {(["sun","moon"] as const).map(name=>{
+      const body=frame[name], point=placeInSky(body);
+      if(!point.visible)return null;
+      return <div key={name} className={`tp-celestial-orb tp-${name}`}
+        style={{left:`${point.x*100}%`,top:`${8+point.y*(home?65:85)}%`,
+          opacity:(1-cloud*.86)*(name==="sun"?.95:.25+body.illumination*.72)}}>
+        {name==="moon" && <span style={{opacity:1-body.illumination}}/>}
+      </div>;
+    })}
     {home && light<.8 && <svg width="100%" height="100%" style={{opacity:(1-light)*(1-cloud)}}>
       {Array.from({length:90},(_,i)=><circle key={i} cx={scatter(i)*100+"%"} cy={scatter(i+90)*70+"%"} r={.5+scatter(i+180)} fill="white"/>)}
     </svg>}
