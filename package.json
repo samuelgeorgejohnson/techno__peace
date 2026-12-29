@@ -12,5 +12,8 @@
     "dev": "npm run dev:web",
     "build": "npm run build:web",
     "build:web": "npm run build --workspace apps/web"
+  },
+  "dependencies": {
+    "gtfs-realtime-bindings": "^2.0.0"
   }
 }
