@@ -122,7 +122,7 @@ export function useCurrentWeatherSignal() {
           typeof currentWeather.time === "string" ? currentWeather.time : new Date().toISOString();
         const day = daily.time?.indexOf(currentTime.slice(0, 10)) ?? -1;
         const readingTime = Date.parse(currentTime + "Z") - Number(payload.utc_offset_seconds) * 1000;
-        if (!Number.isFinite(readingTime) || Date.now() - readingTime > 3600000) {
+        if (!Number.isFinite(readingTime) || readingTime > Date.now() + 900000 || Date.now() - readingTime > 3600000) {
           throw new Error("Expired weather interval");
         }
         if (history && readingTime < history.reading.at) return;
@@ -177,12 +177,15 @@ export function useCurrentWeatherSignal() {
       }
     }
 
+    const resume = () => { if (!document.hidden) void loadWeather(); };
+    document.addEventListener("visibilitychange", resume);
     void loadWeather();
     pollHandle = window.setInterval(() => {
       void loadWeather();
     }, 90_000);
 
     return () => {
+      document.removeEventListener("visibilitychange", resume);
       controller.abort();
       if (pollHandle !== null) {
         window.clearInterval(pollHandle);

@@ -76,9 +76,10 @@ export function useLocalSignals(lat:number, lon:number, enabled:boolean) {
         if(result.remark || !Array.isArray(result.elements)) throw new Error("Map unavailable");
         const {flow,tidal,shore}=nearby(result.elements,here);
         const ground=groundAt(result.elements.filter((f:{geometry?:unknown[]})=>f.geometry?.every(Boolean)),here);
+        if (!active) return;
         patch({ground,shore,waterways:{level:flow,status:"fallback",note:flow?"Mapped channel • proximity model":"No nearby mapped channel"},
           waves:{level:shore,status:"fallback",note:shore?"Shore proximity × local wind":"No nearby mapped shore"},
-          tides:silent(tidal?"Checking tide station":"Outside mapped tidal reach")});
+          ...(!tidal ? {tides:silent("Outside mapped tidal reach")} : {})});
         if(tidal && active) {
           try {patch({tides:await tide(here,tidal)});} catch {patch({tides:silent("NOAA unavailable")});}
         }

@@ -91,14 +91,20 @@ function hydrateManualLocation() {
 function persistManualLocation(location: LocationBundle) {
   if (typeof window === "undefined") return;
 
-  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(location));
+  try { window.localStorage.setItem(STORAGE_KEY, JSON.stringify(location)); } catch { /* session only */ }
 }
 
 let watch: number | undefined;
 let generation = 0;
 let denied = false;
+let pending: ReturnType<typeof setTimeout> | undefined;
+function cancelPending() {
+  if (pending !== undefined) clearTimeout(pending);
+  pending = undefined;
+}
 
 function clearWatch() {
+  cancelPending();
   generation++;
   if (watch !== undefined) navigator.geolocation.clearWatch(watch);
   watch = undefined;
@@ -112,8 +118,10 @@ function requestCurrentLocation(force = false) {
   }
   const id = ++generation;
   updateState({isRequesting: true, error: null});
+  let lastFix = -Infinity;
   watch = navigator.geolocation.watchPosition((pos) => {
     if (id !== generation) return;
+    cancelPending();
     const { latitude:lat, longitude:lon, accuracy, altitude } = pos.coords;
     // Ignore jitter and avoid reloading feeds for every GPS fix.
     const meters = 111195 * Math.hypot(lat-state.location.lat,
@@ -123,14 +131,23 @@ function requestCurrentLocation(force = false) {
     if (state.source === "manual") {
       try { window.localStorage.removeItem(STORAGE_KEY); } catch { /* session only */ }
     }
-    denied = false;
-    updateState({
-      location: { ...defaultBundle, lat, lon, altitude: altitude ?? undefined,
-        date: new Date().toISOString().slice(0,10) },
-      source: "gps", error: null, isRequesting: false,
-    });
+    const publish = () => {
+      if (id !== generation) return;
+      lastFix = Date.now();
+      denied = false;
+      updateState({
+        location: { ...defaultBundle, lat, lon, altitude: altitude ?? undefined,
+          date: new Date().toISOString().slice(0,10) },
+        source: "gps", error: null, isRequesting: false,
+      });
+    };
+    // Limit location-driven network requests but retain the final fix after motion stops.
+    const wait = lastFix + 10000 - Date.now();
+    if (wait > 0 && !state.error) pending = setTimeout(publish, wait);
+    else publish();
   }, (error) => {
     if (id !== generation) return;
+    cancelPending();
     if (error.code === 1 || state.source === "manual") {
       denied = error.code === 1;
       clearWatch();
