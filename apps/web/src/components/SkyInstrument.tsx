@@ -1080,7 +1080,7 @@ export default function SkyInstrument({
           opacity: 0.08 + effectiveWind * 0.12 + rawRain * 0.1 + effectiveHumidity * 0.08,
           mixBlendMode: "screen",
           transition: "opacity 500ms linear",
-          background: `radial-gradient(820px 420px at ${30 + pt.x * 40}% ${30 + pt.y * 24}%, rgba(174, 216, 255, ${0.12 + effectiveHumidity * 0.22}), rgba(174, 216, 255, 0) 72%), radial-gradient(700px 360px at ${70 - pt.x * 20}% ${72 - pt.y * 18}%, rgba(170, 202, 255, ${0.08 + effectiveRain * 0.24}), rgba(170, 202, 255, 0) 74%)`,
+          background: `radial-gradient(820px 420px at ${30 + pt.x * 40}% ${30 + pt.y * 24}%, rgba(174, 216, 255, ${0.12 + effectiveHumidity * 0.22}), rgba(174, 216, 255, 0) 72%), radial-gradient(700px 360px at ${70 - pt.x * 20}% ${72 - pt.y * 18}%, rgba(170, 202, 255, ${0.08 + rawRain * 0.24}), rgba(170, 202, 255, 0) 74%)`,
         }}
       />
 
