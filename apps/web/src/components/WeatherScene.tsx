@@ -1,3 +1,4 @@
+import { precipitation } from "../precipitation";
 import { memo } from "react";
 import type { CurrentWeatherSignalPayload } from "@technopeace/codex-data/types/SignalPayload";
 import { getClockSkyFallback, getSkyState } from "./getSkyState";
@@ -46,7 +47,8 @@ export const WeatherScene = memo(function WeatherScene({weather:w, home=false}:{
   const sky = visualSky(w);
   const light = sky.dayness;
   const cloud = w.cloudCover;
-  const rain = w.status === "live" ? Math.max(w.rainMm,w.showersMm,w.precipitationMm) : 0;
+  const conditions = precipitation(w);
+  const rain = conditions.mm;
   const wind = Math.min(20,w.windMps);
   return <div aria-hidden="true" className="tp-weather" data-phase={sky.phase}
     style={{background:`linear-gradient(${sky.topColor}, ${sky.midColor} 52%, ${sky.horizonColor} 85%)`}}>
@@ -64,9 +66,15 @@ export const WeatherScene = memo(function WeatherScene({weather:w, home=false}:{
     <div className="tp-mist" style={{opacity:Math.max(0,(w.humidityPct-65)/100)*(.4+light)}}/>
     {home && <div className="tp-land" style={{filter:`brightness(${.38+.62*light-cloud*.12})`}}><Meadow/></div>}
     {rain>0 && <div className="tp-showers" style={{transform:`skewX(${-wind}deg)`}}>
-      {Array.from({length:Math.min(150,Math.ceil(28+rain*32))},(_,i)=>
-        <i key={i} style={{left:scatter(i)*100+"%",animationDelay:-scatter(i+150)*2+"s",
-          animationDuration:.65+scatter(i+300)*.55+"s",height:8+scatter(i+450)*18}}/>)}
+      {Array.from({length:Math.min(150,Math.ceil(28+rain*32))},(_,i)=>{
+        const ice = conditions.kind === "Sleet (estimated)" && scatter(i+610) < .65;
+        const flake = !ice && scatter(i+710) < conditions.snowShare;
+        const duration = (flake ? 5 : ice ? 1.05 : .65) * (1+scatter(i+300)*.85);
+        const size = ice ? 3 : 2+scatter(i+450)*4;
+        return <i key={i} style={{left:scatter(i)*100+"%",animationDelay:-scatter(i+150)*duration+"s",
+          animationDuration:duration+"s",height:flake||ice ? size : 8+scatter(i+450)*18,
+          ...(flake||ice ? {width:size,borderRadius:"50%",background:ice ? "#cbe9ff" : "#ffffffce"} : {})}}/>;
+      })}
     </div>}
   </div>;
 });

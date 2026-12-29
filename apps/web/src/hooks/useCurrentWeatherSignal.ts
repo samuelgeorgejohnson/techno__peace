@@ -1,3 +1,4 @@
+import { surfaceHistory, type WeatherInput } from "../precipitation";
 import { useEffect, useMemo, useState } from "react";
 import type { CurrentWeatherSignalPayload } from "@technopeace/codex-data/types/SignalPayload";
 import { useLocation } from "@technopeace/codex-map/src/useLocation";
@@ -60,7 +61,7 @@ function estimateSunAltitude(nowIso: string, sunriseIso?: string, sunsetIso?: st
 
 export function useCurrentWeatherSignal() {
   const { location, error: locationError, source } = useLocation();
-  const [signal, setSignal] = useState<CurrentWeatherSignalPayload>(DEFAULT_SIGNAL);
+  const [signal, setSignal] = useState<CurrentWeatherSignalPayload & Partial<WeatherInput>>(DEFAULT_SIGNAL);
 
   const coords = useMemo(() => {
     if (source !== "default") {
@@ -72,14 +73,17 @@ export function useCurrentWeatherSignal() {
 
   useEffect(() => {
     const controller = new AbortController();
+    let inFlight = false;
     let pollHandle: number | null = null;
 
     async function loadWeather() {
+      if (inFlight) return;
+      inFlight = true;
       setSignal((current) => ({
-        ...current,
+        ...(current.latitude === coords.lat && current.longitude === coords.lon ? current : DEFAULT_SIGNAL),
         latitude: coords.lat,
         longitude: coords.lon,
-        status: current.status === "live" ? "live" : "loading",
+        status: current.latitude === coords.lat && current.longitude === coords.lon && current.status === "live" ? "live" : "loading",
       }));
 
       const query = new URLSearchParams({
@@ -87,14 +91,20 @@ export function useCurrentWeatherSignal() {
         longitude: coords.lon.toString(),
         timezone: "auto",
         forecast_days: "1",
+        past_days: "1",
+        hourly: "rain,showers",
         current:
-          "temperature_2m,cloud_cover,wind_speed_10m,relative_humidity_2m,is_day,precipitation,rain,showers",
+          "temperature_2m,cloud_cover,wind_speed_10m,relative_humidity_2m,is_day,precipitation,rain,showers,snowfall,weather_code",
         daily: "sunrise,sunset,precipitation_sum,rain_sum,showers_sum",
       });
 
+      const request = new AbortController();
+      const cancel = () => request.abort();
+      controller.signal.addEventListener("abort", cancel);
+      const timeout = window.setTimeout(() => request.abort(), 15000);
       try {
         const response = await fetch(`https://api.open-meteo.com/v1/forecast?${query.toString()}`, {
-          signal: controller.signal,
+          signal: request.signal,
         });
 
         if (!response.ok) {
@@ -102,13 +112,20 @@ export function useCurrentWeatherSignal() {
         }
 
         const payload = await response.json();
-        const currentWeather = payload.current ?? {};
+        if (controller.signal.aborted) return;
+        const currentWeather = payload.current;
+        if (!currentWeather?.time) throw new Error("Missing current weather");
         const daily = payload.daily ?? {};
 
         const currentTime =
           typeof currentWeather.time === "string" ? currentWeather.time : new Date().toISOString();
-        const sunrise = daily.sunrise?.[0];
-        const sunset = daily.sunset?.[0];
+        const day = daily.time?.indexOf(currentTime.slice(0, 10)) ?? -1;
+        const readingTime = Date.parse(currentTime + "Z") - Number(payload.utc_offset_seconds) * 1000;
+        if (!Number.isFinite(readingTime) || Date.now() - readingTime > 3600000) {
+          throw new Error("Expired weather interval");
+        }
+        const sunrise = daily.sunrise?.[day];
+        const sunset = daily.sunset?.[day];
 
         setSignal({
           cloudCover: clamp((Number(currentWeather.cloud_cover) || 0) / 100, 0, 1),
@@ -121,9 +138,12 @@ export function useCurrentWeatherSignal() {
           latitude: coords.lat,
           longitude: coords.lon,
           altitudeM: Number(payload.elevation) || DEFAULT_SIGNAL.altitudeM,
+          weatherCode: currentWeather.weather_code ?? -1,
+          snowfallCm: Number(currentWeather.snowfall) || 0,
+          surfaceMm: surfaceHistory(payload.hourly, currentTime),
           rainMm: Number(currentWeather.rain) || 0,
           precipitationMm: Number(currentWeather.precipitation) || 0,
-          dailyRainMm: Number(daily.rain_sum?.[0]) || 0,
+          dailyRainMm: Number(daily.rain_sum?.[day]) || 0,
           showersMm: Number(currentWeather.showers) || 0,
           status: "live",
         });
@@ -139,6 +159,10 @@ export function useCurrentWeatherSignal() {
           altitudeM: current.altitudeM || DEFAULT_SIGNAL.altitudeM,
           status: locationError ? "fallback" : "error",
         }));
+      } finally {
+        window.clearTimeout(timeout);
+        controller.signal.removeEventListener("abort", cancel);
+        inFlight = false;
       }
     }
 

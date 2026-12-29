@@ -1,3 +1,4 @@
+import { precipitation, type Conditions } from "../precipitation";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CelestialMixerState, CelestialSignals } from "@technopeace/codex-data/types/CelestialSignals";
 import type { AirSignal, ManMadeMixerState } from "@technopeace/codex-data/types/ManMadeSignals";
@@ -104,7 +105,7 @@ const initialMixerPages: MixerPage[] = [
     title: "Weather channels",
     blurb: "Blend the sky's natural voices into the instrument.",
     channels: [
-      { id: "rain", name: "Rain", detail: "Soft roof hiss and droplets" },
+      { id: "rain", name: "Precipitation", detail: "Rain, showers, snow and ice" },
       { id: "wind", name: "Wind", detail: "Wide gusts and airy movement" },
       { id: "humidity", name: "Humidity", detail: "Diffusion and wet air softness" },
       { id: "placeDrone", name: "Place Drone", detail: "Base drone level and place resonance" },
@@ -152,7 +153,7 @@ const INITIAL_MIX_LEVELS: Record<string, number> = {
 const AUDIO_MONITOR_LAYERS: Array<{ id: keyof AudioMonitorState; label: string }> = [
   { id: "baseDrone", label: "Base drone" },
   { id: "wind", label: "Wind" },
-  { id: "rain", label: "Rain" },
+  { id: "rain", label: "Precip." },
   { id: "birds", label: "Birds" },
   { id: "chimes", label: "Chimes" },
   { id: "air", label: "Air" },
@@ -264,8 +265,9 @@ export default function SkyInstrument({
     [activePageId],
   );
   const rawWind = clamp01(weather.windMps / 20);
-  const currentRainMm = Math.max(weather.rainMm, weather.showersMm, weather.precipitationMm);
-  const rawRain = clamp01(currentRainMm / 5);
+  const conditions = useMemo(() => precipitation(weather), [weather]);
+  const currentRainMm = conditions.mm;
+  const rawRain = conditions.intensity;
   const rawHumidity = clamp01(weather.humidityPct / 100);
   const windMix = (mixLevels.wind ?? 100) / 100;
   const rainMix = (mixLevels.rain ?? 100) / 100;
@@ -390,12 +392,12 @@ export default function SkyInstrument({
       },
       {
         category: "Weather values",
-        label: "Rain",
+        label: "Precipitation",
         raw: `${fmtNumber(currentRainMm, 2)} mm`,
         userControl: fmtPercent(rainMix),
         effective: `${fmtNumber(effectiveRain * 5, 2)} mm`,
         source: weatherSourceStatus,
-        note: "current rain, showers, or precipitation evidence scaled by mixer rain",
+        note: "current precipitation intensity scaled by mixer level",
       },
       {
         category: "Weather values",
@@ -477,7 +479,7 @@ export default function SkyInstrument({
       },
       {
         category: "Final audio modulation values",
-        label: "Payload windMps / rainMm / humidityPct",
+        label: "Wind / precipitation / humidity",
         raw: `${fmtNumber(weather.windMps, 2)} / ${fmtNumber(currentRainMm, 2)} / ${fmtNumber(weather.humidityPct, 1)}`,
         userControl: `${Math.round(windMix * 100)} / ${Math.round(rainMix * 100)} / ${Math.round(humidityMix * 100)}%`,
         effective: `${fmtNumber(effectiveWind * 20, 2)} / ${fmtNumber(effectiveRain * 5, 2)} / ${fmtNumber(effectiveHumidity * 100, 1)}`,
@@ -524,7 +526,7 @@ export default function SkyInstrument({
     return "rushing";
   }, [chaosTempoBpm]);
 
-  const audioParams = useCallback((nextPt: Pt): AudioEngineSignalPayload => {
+  const audioParams = useCallback((nextPt: Pt): AudioEngineSignalPayload & { conditions: Conditions; rainMix: number } => {
     return {
       ...nextPt,
       latitude: weather.latitude,
@@ -537,10 +539,11 @@ export default function SkyInstrument({
       isDay: weather.isDay,
       moonPhase: weather.moonPhase,
       temperatureC: weather.temperatureC,
-      rainMm: effectiveRain * 5,
-      precipitationMm: effectiveRain * 5,
+      conditions, rainMix,
+      rainMm: weather.rainMm,
+      precipitationMm: weather.precipitationMm,
       dailyRainMm: weather.dailyRainMm,
-      showersMm: 0,
+      showersMm: weather.showersMm,
       sunLevel: effectiveSun,
       moonLevel: effectiveMoon,
       birdsLevel: birdsMix,
@@ -573,7 +576,7 @@ export default function SkyInstrument({
       liveSkyPitchHz: skyPitchHzFromX(lastSkyPointRef.current.x),
       chaosVoiceActive,
     };
-  }, [activeTouches, birdsMix, chaosBassSequence, chaosPattern, chaosReferenceHz, chaosScaleDegree, chaosTempoBpm, chaosVoiceActive, chimesMix, effectiveHumidity, effectiveMoon, effectiveRain, effectiveSun, effectiveWind, hatPitchSemitones, heldSkyReferenceHz, heldSkyVoices, holdChaos, kickPitchSemitones, manMadeAir.road, manMadeMix.air, octaveShift, performanceMode, placeDroneMix, pulseLock, resolvedAirSignal, skyHold, skyPitchHzFromX, trafficReliable, weather.altitudeM, weather.cloudCover, weather.dailyRainMm, weather.isDay, weather.latitude, weather.longitude, weather.moonPhase, weather.precipitationMm, weather.sunAltitudeDeg, weather.temperatureC]);
+  }, [conditions, rainMix, weather.rainMm, weather.showersMm, activeTouches, birdsMix, chaosBassSequence, chaosPattern, chaosReferenceHz, chaosScaleDegree, chaosTempoBpm, chaosVoiceActive, chimesMix, effectiveHumidity, effectiveMoon, effectiveRain, effectiveSun, effectiveWind, hatPitchSemitones, heldSkyReferenceHz, heldSkyVoices, holdChaos, kickPitchSemitones, manMadeAir.road, manMadeMix.air, octaveShift, performanceMode, placeDroneMix, pulseLock, resolvedAirSignal, skyHold, skyPitchHzFromX, trafficReliable, weather.altitudeM, weather.cloudCover, weather.dailyRainMm, weather.isDay, weather.latitude, weather.longitude, weather.moonPhase, weather.precipitationMm, weather.sunAltitudeDeg, weather.temperatureC]);
 
   useEffect(() => {
     if (!isRunning) return;
@@ -862,6 +865,10 @@ export default function SkyInstrument({
   }
 
   function channelStatusText(channelId: string) {
+    if (channelId === "rain") {
+      if (weather.status !== "live") return "Weather unavailable";
+      return conditions.kind + (conditions.trace ? " • trace" : " • " + conditions.mm.toFixed(2) + " mm");
+    }
     if (channelId === "sun") {
       if (weather.isDay) {
         return `Live: altitude ${weather.sunAltitudeDeg.toFixed(0)}° • raw ${Math.round(sunRawLive * 100)}%`;
@@ -1267,7 +1274,7 @@ export default function SkyInstrument({
             <div>F₀ base: {placeBaseHz.toFixed(1)} Hz</div>
             <div>tonic now: {currentTonicHz.toFixed(1)} Hz</div>
             <div>wind raw/effective: {Math.round(rawWind * 100)}% / {Math.round(effectiveWind * 100)}%</div>
-            <div>rain raw/effective: {Math.round(rawRain * 100)}% / {Math.round(effectiveRain * 100)}%</div>
+            <div>{conditions.kind} • precipitation raw/effective: {Math.round(rawRain * 100)}% / {Math.round(effectiveRain * 100)}%</div>
             <div>
               humidity raw/effective: {Math.round(rawHumidity * 100)}% / {Math.round(effectiveHumidity * 100)}%
             </div>

@@ -1,36 +1,10 @@
+import { renderWeather, type Conditions } from "../precipitation";
 import { useEffect, useRef, useState } from "react";
 import type { AudioEngineSignalPayload, ChaosLaneId } from "@technopeace/codex-data/types/SignalPayload";
 
 function clamp(x: number, lo = 0, hi = 1) {
   return Math.max(lo, Math.min(hi, x));
 }
-
-// Short surface impacts. Different loop lengths keep the layers out of sync.
-function fillRainDrops(samples: Float32Array, rate: number, dropsPerSecond: number) {
-  const count = Math.round(samples.length / rate * dropsPerSecond);
-  for (let n = 0; n < count; n++) {
-    const start = Math.floor(Math.random() * samples.length);
-    const size = Math.random();
-    const hz = 750 + 2300 * (1 - size) ** 2;
-    const decay = 0.005 + size * 0.009;
-    const strength = 0.32 + Math.random() * 0.5;
-    for (let i = 0; i < rate * decay * 7; i++) {
-      const t = i / rate;
-      const attack = Math.min(1, t / 0.0007);
-      const phase = 2 * Math.PI * hz * (t + 0.001 * (1 - Math.exp(-t / 0.003)));
-      const tap = Math.sin(phase) + 0.32 * Math.sin(phase * 1.83);
-      const impact = (Math.random() * 2 - 1) * Math.exp(-t / 0.0018);
-      const index = (start + i) % samples.length;
-      samples[index] += strength * attack * (0.67 * tap * Math.exp(-t / decay) + 0.55 * impact);
-    }
-  }
-}
-
-function rainLevels(intensity: number) {
-  return [1, 0.72 * clamp(intensity * 4), 0.55 * clamp((intensity - 0.15) / 0.7)];
-}
-
-const rainPatterns = [[11, 3], [13, 6], [17, 14]] as const;
 
 function fractional(x: number) {
   return x - Math.floor(x);
@@ -130,7 +104,9 @@ export function useAudioEngine() {
   const mainSignalDryGainRef = useRef<GainNode | null>(null);
   const weatherGainRef = useRef<GainNode | null>(null);
   const windGainRef = useRef<GainNode | null>(null);
-  const rainLayersRef = useRef<GainNode[]>([]);
+  const precipitationRef = useRef<{
+    key: string; source: AudioBufferSourceNode; fade: GainNode;
+  } | null>(null);
   const rainGainRef = useRef<GainNode | null>(null);
   const celestialGainRef = useRef<GainNode | null>(null);
   const lifeGainRef = useRef<GainNode | null>(null);
@@ -221,7 +197,7 @@ export function useAudioEngine() {
     mainSignalDryGainRef.current = null;
     weatherGainRef.current = null;
     windGainRef.current = null;
-    rainLayersRef.current = [];
+    precipitationRef.current = null;
     rainGainRef.current = null;
     celestialGainRef.current = null;
     lifeGainRef.current = null;
@@ -603,19 +579,6 @@ export function useAudioEngine() {
     noiseSrc.connect(weatherFilter);
     weatherFilter.connect(weatherNoiseGain);
     weatherNoiseGain.connect(windGain);
-    rainLayersRef.current = rainPatterns.map(([seconds, density]) => {
-      const buffer = ctx.createBuffer(1, seconds * 24000, 24000);
-      fillRainDrops(buffer.getChannelData(0), buffer.sampleRate, density);
-      const source = ctx.createBufferSource();
-      source.buffer = buffer;
-      source.loop = true;
-      const layer = ctx.createGain();
-      layer.gain.value = 0;
-      source.connect(layer);
-      layer.connect(rainGain);
-      source.start();
-      return layer;
-    });
     windGain.connect(weatherGain);
     rainGain.connect(masterGain);
 
@@ -674,7 +637,34 @@ export function useAudioEngine() {
     setIsRunning(ctx.state === "running");
   }
 
-  function update(p: AudioEngineSignalPayload) {
+  function setPrecipitation(ctx: AudioContext, conditions: Conditions) {
+    const bus = rainGainRef.current;
+    if (!bus) return;
+    const old = precipitationRef.current;
+    const key = JSON.stringify(conditions);
+    if (old?.key === key) return;
+    if (old) {
+      old.fade.gain.setTargetAtTime(0, ctx.currentTime, 0.045);
+      old.source.stop(ctx.currentTime + 0.35);
+      precipitationRef.current = null;
+    }
+    if (!conditions.intensity) return;
+    const buffer = ctx.createBuffer(2, 19 * 24000, 24000);
+    renderWeather(buffer.getChannelData(0), buffer.getChannelData(1), buffer.sampleRate, conditions);
+    const source = ctx.createBufferSource();
+    const fade = ctx.createGain();
+    source.buffer = buffer;
+    source.loop = true;
+    source.connect(fade);
+    fade.connect(bus);
+    fade.gain.value = 0;
+    fade.gain.setTargetAtTime(1, ctx.currentTime, 0.045);
+    source.onended = () => { source.disconnect(); fade.disconnect(); };
+    source.start();
+    precipitationRef.current = {key, source, fade};
+  }
+
+  function update(p: AudioEngineSignalPayload & { conditions: Conditions; rainMix: number }) {
     const ctx = ctxRef.current;
     if (!ctx || !startedRef.current) return;
 
@@ -683,8 +673,8 @@ export function useAudioEngine() {
     const pressure = clamp(p.pressure);
     const windNorm = clamp(p.windMps / 20);
     const humidityNorm = clamp(p.humidityPct / 100);
-    const rainNorm = clamp((p.rainMm + p.showersMm) / 5);
-    const precipNorm = clamp((p.rainMm + p.showersMm + p.precipitationMm) / 8);
+    const rainNorm = p.conditions.intensity;
+    const precipNorm = rainNorm;
     const sunNorm = clamp((p.sunAltitudeDeg + 90) / 180);
     const moonNorm = clamp(p.moonPhase);
     const birdsLevel = clamp(p.birdsLevel ?? 1, 0, 2);
@@ -738,7 +728,7 @@ export function useAudioEngine() {
     const highCloud = clamp((p.cloudCover - 0.7) / 0.3);
     const weatherMix = clamp((windNorm + humidityNorm + rainNorm + p.cloudCover * 0.7) / 3.7, 0, 1.8);
     const windLayerLevel = clamp((0.008 + 0.07 * windNorm) * (0.65 + 0.35 * (1 - humidityNorm)), 0, 0.12);
-    const rainLayerLevel = 0.36 * Math.sqrt(rainNorm) * (1 - 0.1 * humidityNorm);
+    const rainLayerLevel = 0.36 * Math.sqrt(rainNorm) * clamp(p.rainMix, 0, 2);
     const weatherFilterHz = clamp(260 + 460 * windNorm + 240 * (1 - y), 180, 1200);
 
     const manMadeAir = p.air;
@@ -1070,10 +1060,7 @@ export function useAudioEngine() {
     weatherFilterRef.current?.Q.setTargetAtTime(clamp(0.5 + 0.6 * windNorm, 0.5, 1.4), now, 0.1);
     weatherNoiseGainRef.current?.gain.setTargetAtTime(weatherMix, now, 0.1);
     windGainRef.current?.gain.setTargetAtTime(windLayerLevel * gate(monitorState.wind), now, 0.1);
-    const levels = rainLevels(rainNorm);
-    rainLayersRef.current.forEach((layer, i) => {
-      layer.gain.setTargetAtTime(levels[i], now, 0.1);
-    });
+    setPrecipitation(ctx, p.conditions);
     rainGainRef.current?.gain.setTargetAtTime(rainLayerLevel * gate(monitorState.rain), now, 0.1);
 
     airNoiseFilterRef.current?.frequency.setTargetAtTime(airNoiseBand, now, 0.14);
