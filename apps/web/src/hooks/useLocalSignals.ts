@@ -70,7 +70,7 @@ export function useLocalSignals(lat:number, lon:number, enabled:boolean) {
         'way["natural"~"^(water|coastline)$"]'+around+';way["waterway"]'+around+
         ';way["tidal"="yes"]'+around+';rel["water"~"^(river|lake|reservoir)$"]'+around+
         ';way["surface"]'+close+';way["landuse"~"^(grass|meadow)$"]'+close+
-        ';);out tags geom('+[x-.006,y-.012,x+.006,y+.012].join(",")+');';
+        ';);out geom('+[x-.006,y-.012,x+.006,y+.012].join(",")+');';
       try {
         const result=await get("https://overpass-api.de/api/interpreter?data="+encodeURIComponent(query),1800);
         if(result.remark || !Array.isArray(result.elements)) throw new Error("Map unavailable");

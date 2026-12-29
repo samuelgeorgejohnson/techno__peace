@@ -114,7 +114,7 @@ const initialMixerPages: MixerPage[] = [
       { id:"thunder", name:"Thunder", detail:"Delayed storm rumble • simulated" },
       { id:"geology", name:"Geology", detail:"USGS earthquakes • past hour within 150 km" },
       { id:"wildlife", name:"Wildlife", detail:"Recent animal reports • synthesized activity" },
-      { id: "wind", name: "Wind", detail: "Wide gusts and airy movement" },
+      { id: "wind", name: "Wind", detail: "Low swells, directional gusts and short rustles" },
       { id: "humidity", name: "Humidity", detail: "Diffusion and wet air softness" },
       { id: "placeDrone", name: "Place Drone", detail: "Base drone level and place resonance" },
       { id: "birds", name: "Birds", detail: "Daytime chirps and garden life" },
@@ -164,7 +164,7 @@ const INITIAL_MIX_LEVELS: Record<string, number> = {
   train: 100,
   traffic: 100,
   air: 100,
-  harbor: 100,
+  harbor: 0,
 };
 
 const AUDIO_MONITOR_LAYERS: Array<{ id: keyof AudioMonitorState; label: string }> = [
@@ -998,7 +998,7 @@ export default function SkyInstrument({
         height: "100dvh",
         minHeight: "100svh",
         overflow: "hidden",
-        touchAction: "none",
+        touchAction: mixerOpen || diagnosticsOpen ? "pan-y" : "none",
         overscrollBehavior: "none",
         userSelect: "none",
         WebkitUserSelect: "none",
@@ -1649,6 +1649,7 @@ export default function SkyInstrument({
                   }}
                 >
                   {activePage.blurb}
+                  {activePage.id==="water" && <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" onClick={stopMixerPropagation} onPointerDown={stopMixerPropagation} style={{color:"inherit"}}> (map credits)</a>}
                 </p>
               </div>
 
@@ -1775,7 +1776,7 @@ export default function SkyInstrument({
                       updateChannelLevel(channel.id, Number(e.currentTarget.value))
                     }
                     aria-label={`${channel.name} level`}
-                    style={{ writingMode: "vertical-lr", width: "100%", height: 160 }}
+                    style={{ writingMode: "vertical-lr", touchAction:"none", width: "100%", height: 160 }}
                   />
 
                   <div
