@@ -581,9 +581,15 @@ export function useAudioEngine() {
     noiseSrc.connect(weatherFilter);
     weatherFilter.connect(weatherNoiseGain);
     weatherNoiseGain.connect(windGain);
-    weatherNoiseGain.connect(rainGain);
+    // Keep rain independent of wind speed and its low-pass filter.
+    const rainFilter = ctx.createBiquadFilter();
+    rainFilter.type = "bandpass";
+    rainFilter.frequency.value = 3200;
+    rainFilter.Q.value = 0.65;
+    noiseSrc.connect(rainFilter);
+    rainFilter.connect(rainGain);
     windGain.connect(weatherGain);
-    rainGain.connect(weatherGain);
+    rainGain.connect(masterGain);
 
     airNoiseSrc.connect(airNoiseFilter);
     airNoiseFilter.connect(airNoiseGain);
@@ -704,7 +710,7 @@ export function useAudioEngine() {
     const highCloud = clamp((p.cloudCover - 0.7) / 0.3);
     const weatherMix = clamp((windNorm + humidityNorm + rainNorm + p.cloudCover * 0.7) / 3.7, 0, 1.8);
     const windLayerLevel = clamp((0.008 + 0.07 * windNorm) * (0.65 + 0.35 * (1 - humidityNorm)), 0, 0.12);
-    const rainLayerLevel = clamp((0.001 + 0.05 * rainNorm) * (1 - 0.1 * humidityNorm), 0, 0.05);
+    const rainLayerLevel = 0.22 * Math.sqrt(rainNorm) * (1 - 0.1 * humidityNorm);
     const weatherFilterHz = clamp(260 + 460 * windNorm + 240 * (1 - y), 180, 1200);
 
     const manMadeAir = p.air;
@@ -793,9 +799,9 @@ export function useAudioEngine() {
       click.frequency.value = 900 + Math.random() * 1700;
       clickGain.gain.value = 0.0001;
       click.connect(clickGain);
-      clickGain.connect(weatherFilterRef.current!);
+      clickGain.connect(rainGainRef.current!);
       clickGain.gain.setValueAtTime(0.0001, now);
-      clickGain.gain.exponentialRampToValueAtTime(0.012 + 0.025 * rainNorm, now + 0.01);
+      clickGain.gain.exponentialRampToValueAtTime(0.14 + 0.12 * rainNorm, now + 0.01);
       clickGain.gain.exponentialRampToValueAtTime(0.0001, now + (0.08 + 0.1 * humidityNorm));
       click.start(now);
       click.stop(now + 0.2);
@@ -1088,7 +1094,7 @@ export function useAudioEngine() {
     mainSignalShimmerDelayRef.current?.delayTime.setTargetAtTime(clamp(0.14 + moonExposure * 0.055 + airInfluence * 0.02, 0.14, 0.3), now, 0.24);
     mainSignalShimmerGainRef.current?.gain.setTargetAtTime(clamp(0.008 + starExposure * 0.035 + moonExposure * 0.03, 0.008, 0.095), now, 0.26);
     mainSignalReverbGainRef.current?.gain.setTargetAtTime(clamp(0.012 + rainInfluence * 0.06 + humidityNorm * 0.055 + fieldDensity * 0.015, 0.01, 0.19), now, 0.26);
-    mainSignalRainNoiseGainRef.current?.gain.setTargetAtTime(clamp(0.0001 + rainInfluence * 0.006, 0.0001, 0.01), now, 0.12);
+    mainSignalRainNoiseGainRef.current?.gain.setTargetAtTime(rainInfluence * 0.006 * gate(monitorState.rain), now, 0.12);
     mainSignalCompressorRef.current?.threshold.setTargetAtTime(clamp(-26 + trafficInfluence * 8, -26, -15), now, 0.15);
     mainSignalCompressorRef.current?.ratio.setTargetAtTime(clamp(1.8 + trafficInfluence * 1.6, 1.8, 3.4), now, 0.15);
     mainSignalGateRef.current?.gain.setTargetAtTime(

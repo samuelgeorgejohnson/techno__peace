@@ -153,10 +153,11 @@ export const useLocation = () => {
   const [snapshot, setSnapshot] = useState(state);
 
   useEffect(() => {
-    init();
-
     const listener = (next: LocationState) => setSnapshot(next);
     listeners.add(listener);
+    init();
+    // Another subscriber may have hydrated the saved place since render.
+    setSnapshot(state);
 
     return () => {
       listeners.delete(listener);

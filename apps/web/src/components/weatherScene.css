@@ -40,3 +40,10 @@
 .tp-landing .tp-site-hero-content > p {color:white}
 .tp-landing .tp-site-hero-content h1 {text-shadow:0 2px 14px #10234855}
 .tp-landing .tp-site-overview-card {border-top:1px solid #ffffff38}
+
+/* Keep streaks visible through the instrument's dimming filter. */
+.tp-weather:not(.tp-landing .tp-weather) .tp-showers i {
+  width: 1.5px;
+  background: linear-gradient(transparent, #f3fbff);
+  box-shadow: 1px 0 2px #12345666;
+}
