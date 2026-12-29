@@ -1,0 +1,42 @@
+.tp-weather, .tp-weather > div { position:absolute; inset:0; pointer-events:none }
+.tp-weather { overflow:hidden; z-index:0 }
+.tp-glow { background:linear-gradient(transparent 10%, #ff8b65 62%, #ffd588 80%) }
+.tp-weather .tp-orb { left:78%; width:clamp(36px,6vw,90px); aspect-ratio:1; bottom:auto; border-radius:50%; box-shadow:0 0 80px 32px #ffefc947 }
+.tp-weather .tp-cloudbank {
+  width:200%; height:55%; bottom:auto;
+  background:radial-gradient(ellipse 27% 24% at 25% 40%,#fff,transparent),
+    radial-gradient(ellipse 37% 15% at 48% 52%,#f5f6ff,transparent),
+    radial-gradient(ellipse 20% 25% at 75% 64%,#e7edff,transparent);
+  background-size:50% 100%; animation:tp-float linear infinite;
+}
+.tp-mist { background:linear-gradient(transparent 15%,#e2e7f2 72%,transparent) }
+.tp-meadow { position:absolute; bottom:0; width:100%; height:max(17vw,clamp(132px,34vw,32%)); left:50%; transform:translateX(-50%) }
+
+.tp-weather .tp-showers { inset:-5% -25%; overflow:hidden }
+.tp-showers i { position:absolute; width:1px; background:linear-gradient(transparent,#ecfaffaa); animation:tp-drop linear infinite }
+@keyframes tp-float { to {transform:translateX(-50%)} }
+@keyframes tp-drop { from {top:-5%} to {top:100%} }
+.tp-landing .tp-site-hero-stage { padding-bottom:max(17vw,clamp(155px,30svh,370px)); min-height:100svh; flex:none; gap:16px; box-sizing:border-box }
+.tp-landing .tp-site-hero-stage .tp-site-hero-content {
+  margin:auto; border:none; border-radius:0; background:none;
+  box-shadow:none; backdrop-filter:none; -webkit-backdrop-filter:none; text-shadow:0 1px 5px #142640;
+}
+.tp-landing .tp-site-hero-stage .tp-site-nav-shell { text-shadow:0 1px 4px #162a45 }
+@media (prefers-reduced-motion:reduce) {
+  .tp-weather .tp-cloudbank, .tp-showers i { animation-play-state:paused !important }
+}
+
+.tp-landing .tp-weather::after {
+  content:""; position:absolute; inset:0;
+  background:linear-gradient(#08193899, #071b3ca3 69%, transparent 85%);
+}
+.tp-landing :is(.tp-site-nav-link,.tp-site-secondary,.tp-site-primary,.tp-site-overview-card) {
+  background:none; border:none; border-radius:0; box-shadow:none; color:white;
+  backdrop-filter:none; -webkit-backdrop-filter:none;
+}
+.tp-landing :is(.tp-site-primary,.tp-site-secondary,.tp-site-nav-link:hover,.tp-site-overview-card:hover h2) {
+  text-decoration:underline; text-underline-offset:.4em;
+}
+.tp-landing .tp-site-hero-content > p {color:white}
+.tp-landing .tp-site-hero-content h1 {text-shadow:0 2px 14px #10234855}
+.tp-landing .tp-site-overview-card {border-top:1px solid #ffffff38}

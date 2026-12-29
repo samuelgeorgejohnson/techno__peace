@@ -6,7 +6,7 @@ import { derivePlaceBaseFrequency, useAudioEngine } from "../hooks/useAudioEngin
 import type { AudioMonitorState } from "../hooks/useAudioEngine";
 import { useCurrentWeatherSignal } from "../hooks/useCurrentWeatherSignal";
 import { useManMadeAirSignal } from "../hooks/useManMadeAirSignal";
-import { getClockSkyFallback, getSkyState } from "./getSkyState";
+import { visualSky, WeatherScene } from "./WeatherScene";
 import SplashIntro from "./SplashIntro";
 
 function clamp01(x: number) {
@@ -352,33 +352,10 @@ export default function SkyInstrument({
     [skyBaseHz],
   );
   const currentTonicHz = placeBaseHz * Math.pow(2, ((pt.x - 0.5) * 24) / 12);
-  const sky = useMemo(
-    () =>
-      getSkyState({
-        sunAltitudeDeg: weather.sunAltitudeDeg,
-        cloudCover: weather.cloudCover,
-        windMps: weather.windMps,
-        isDay: weather.isDay,
-        moonIllumination,
-      }),
-    [moonIllumination, weather.cloudCover, weather.isDay, weather.sunAltitudeDeg, weather.windMps],
-  );
-  const splashSky = useMemo(() => {
-    if (weather.status === "live") return sky;
-    const clockSky = getClockSkyFallback();
-    return getSkyState({
-      sunAltitudeDeg: clockSky.sunAltitudeDeg,
-      isDay: clockSky.isDay,
-      cloudCover: weather.cloudCover,
-      windMps: weather.windMps,
-      moonIllumination,
-    });
-  }, [moonIllumination, sky, weather.cloudCover, weather.status, weather.windMps]);
+  const sky = useMemo(() => visualSky(weather), [weather]);
   const nightness = 1 - sky.dayness;
   const moonSkyLift = clamp01(moonLightFactor * clearSkyFactor);
   const starVisibility = clamp01((0.15 + nightness * 1.1) * clearSkyFactor * (0.35 + moonSkyLift * 0.9));
-  const cloudAlpha = 0.06 + sky.dayness * 0.18;
-  const cloudAlphaDense = 0.18 + sky.dayness * 0.38;
   const weatherSourceStatus: DiagnosticSourceStatus =
     weather.status === "live"
       ? "live"
@@ -975,10 +952,7 @@ export default function SkyInstrument({
         transition: "background 900ms ease, filter 900ms ease",
       }}
     >
-      <style>
-        {`@keyframes tp-cloud-drift-a { from { transform: translateX(-8%); } to { transform: translateX(8%); } }
-          @keyframes tp-cloud-drift-b { from { transform: translateX(10%); } to { transform: translateX(-10%); } }`}
-      </style>
+      <WeatherScene weather={weather} />
       <div
         aria-hidden="true"
         style={{
@@ -1044,23 +1018,6 @@ export default function SkyInstrument({
         aria-hidden="true"
         style={{
           position: "absolute",
-          inset: "-8%",
-          pointerEvents: "none",
-          zIndex: 0,
-          opacity: sky.cloudOpacity,
-          animation: `tp-cloud-drift-a ${Math.max(24, 170 / sky.cloudSpeed)}s linear infinite`,
-          background:
-            sky.cloudDensity === "low"
-              ? `radial-gradient(800px 360px at 18% 20%, rgba(255,255,255,${cloudAlpha}), transparent 62%), radial-gradient(900px 380px at 78% 36%, rgba(255,255,255,${cloudAlpha * 0.92}), transparent 64%)`
-              : sky.cloudDensity === "medium"
-                ? `linear-gradient(185deg, rgba(255,255,255,${cloudAlphaDense}) 4%, rgba(255,255,255,${cloudAlpha * 0.75}) 20%, rgba(255,255,255,0) 34%), radial-gradient(1000px 420px at 16% 26%, rgba(255,255,255,${cloudAlpha * 1.1}), transparent 66%), radial-gradient(1100px 500px at 74% 34%, rgba(255,255,255,${cloudAlpha}), transparent 70%)`
-                : `linear-gradient(180deg, rgba(225,232,242,${0.2 + sky.dayness * 0.35}) 0%, rgba(210,220,236,${0.14 + sky.dayness * 0.24}) 30%, rgba(190,201,219,${0.1 + sky.dayness * 0.2}) 64%, rgba(184,196,214,${0.08 + sky.dayness * 0.18}) 100%)`,
-        }}
-      />
-      <div
-        aria-hidden="true"
-        style={{
-          position: "absolute",
           inset: "-6%",
           pointerEvents: "none",
           zIndex: 0,
@@ -1068,21 +1025,6 @@ export default function SkyInstrument({
           mixBlendMode: "screen",
           transition: "opacity 500ms linear",
           background: `radial-gradient(820px 420px at ${30 + pt.x * 40}% ${30 + pt.y * 24}%, rgba(174, 216, 255, ${0.12 + effectiveHumidity * 0.22}), rgba(174, 216, 255, 0) 72%), radial-gradient(700px 360px at ${70 - pt.x * 20}% ${72 - pt.y * 18}%, rgba(170, 202, 255, ${0.08 + effectiveRain * 0.24}), rgba(170, 202, 255, 0) 74%)`,
-        }}
-      />
-      <div
-        aria-hidden="true"
-        style={{
-          position: "absolute",
-          inset: "-8%",
-          pointerEvents: "none",
-          zIndex: 0,
-          opacity: sky.cloudOpacity * (sky.cloudDensity === "high" ? 0.75 : 0.48),
-          animation: `tp-cloud-drift-b ${Math.max(18, 135 / sky.cloudSpeed)}s linear infinite`,
-          background:
-            sky.cloudDensity === "high"
-              ? "radial-gradient(1200px 520px at 40% 16%, rgba(240,244,250,0.34), transparent 72%), radial-gradient(1200px 540px at 78% 28%, rgba(240,244,250,0.28), transparent 74%)"
-              : "radial-gradient(1200px 520px at 12% 26%, rgba(255,255,255,0.20), transparent 72%), radial-gradient(1200px 560px at 86% 30%, rgba(255,255,255,0.16), transparent 74%)",
         }}
       />
 
@@ -1966,7 +1908,7 @@ export default function SkyInstrument({
 
       {shouldShowSplash && (
         <div style={{ position: "absolute", inset: 0, zIndex: 8 }}>
-          <SplashIntro onComplete={() => setHasCompletedSplash(true)} sky={splashSky} />
+          <SplashIntro onComplete={() => setHasCompletedSplash(true)} sky={sky} />
         </div>
       )}
 
