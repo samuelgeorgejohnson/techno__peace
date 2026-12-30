@@ -22,3 +22,20 @@ export function chaosEnvironmentPlan(input:EnvironmentInput,mode:"sky"|"chaos",e
     density:unit(.08+.8*severity),roughness:unit(.1+.7*severity),
     brightness:unit((1-unit(cloud))*.65+.2*severity),severity};
 }
+
+/** Developer-only, deterministic event proposal. No scheduler, UI, AudioContext
+ * or production imports. The performer/held notes must take precedence in any
+ * future integration. Durations are in sequencer steps, not wall-clock time. */
+export function chaosEnvironmentEvents(input:EnvironmentInput,mode:"sky"|"chaos",seed:number,enabled=CHAOS_ENVIRONMENT_DEFAULT_ENABLED) {
+  const plan=chaosEnvironmentPlan(input,mode,enabled);
+  if(!plan||!Number.isSafeInteger(seed))return null;
+  let state=seed>>>0;
+  const rand=()=>((state=(Math.imul(state,1664525)+1013904223)>>>0)/4294967296);
+  const events:Array<{step:number;lane:"kick"|"bass"|"hat";velocity:number;durationSteps:number;interval?:number}>=[];
+  for(let step=0;step<16;step++){
+    if(step%4===0&&rand()<.55+.4*plan.density)events.push({step,lane:"kick",velocity:.35+.35*rand(),durationSteps:1});
+    if(step%4===0&&rand()<.3+.4*plan.density)events.push({step,lane:"bass",velocity:.22+.28*rand(),durationSteps:2,interval:plan.interval??0});
+    if(step%2===0&&rand()<.15+.8*plan.density)events.push({step,lane:"hat",velocity:.16+.38*rand(),durationSteps:1});
+  }
+  return {version:"chaos-env-v1" as const,seed,plan,events};
+}

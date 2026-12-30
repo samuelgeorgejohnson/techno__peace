@@ -1,6 +1,6 @@
 # TechnoPeace integration review — December 2026
 
-## Review scope
+## Initial review scope (prior to follow-up sprint)
 - Homepage: preserve the illustrated field/rings/person, remove the extra landing-page card section, and connect navigation to Atlas, Field Labs and artist statement.
 - Tuning ritual: short skippable introduction, serialized AudioContext starts, retry on failed resume, same pitch derivation and existing Sky/Chaos controls.
 - Meter: per-bus analyser reads actual post-fader relative RMS activity, zero for quiet/inactive channels; humidity/Sun/Moon are modulation controls rather than standalone audio buses. Geological source data is reported magnitude/count/distance, not a percent. Procedural thunder/lightning are silent between events; not direct lightning sensing.
@@ -20,8 +20,20 @@
 - Private Desk/CRM/Cyberdeck: no confidential app, contacts, draft locations or user data in the public Git repository. Migrate privately after source/app/database/auth inventory, owner approval, backup and tested server-side auth. Existing sites remain intact. Public curated Field Labs only; Piano Live remains independent until verified integration.
 - Release checklist: build and all tests, direct URL and mobile viewport, actual user-gesture audio on iPad/iPhone, test full pitch transitions and mixer mute levels, provider availability and privacy, verify render study preview, confirm physical site/recording permission, approve artist statement, check production Vercel alias and rollback. No production merge until review and live browser/device verification.
 
-## Verification (review branch)
+## Initial verification (prior to follow-up sprint)
 - All upstream 90 blobs matched baseline c629c352.
 - Baseline 15 Node tests; with this branch, 23 Node tests and two archive-planner tests, including Chaos fader math and graph routing.
 - npm build passes; MapLibre chunk is large but lazy loaded only for Atlas.
 - Python syntax checked. Local Chromium executable unavailable; browser/device, live feeds and preview deployment require follow-up. Test fixtures are not evidence of real provider operation or hardware audio.
+
+## Secret-free follow-up sprint
+- Master mix: Natural (weather/water/geology/wildlife), Artificial (transport), Music (place tones/chimes/Chaos). Group attenuation multiplies existing trims before per-channel meters; summing group meters are actual audio. Muting or soloing groups does not overwrite channel levels; separate routing preserves default unity level. No hardware/headphone level or clipping claim.
+- Performance recording: explicit record/stop buttons tap the master signal via a local AudioWorklet, not microphone input. A silent monitor branch prevents a second audible path. Stereo PCM16 WAV export, maximum three minutes per take to bound memory; no automatic upload or persistent audio, save before leaving the page. The script and WAV byte contract are tested with an emulated worklet; real-browser, iOS audio and download behavior require device tests. Safari compatibility not yet verified.
+- Offline shell: generated versioned service worker precaches built static assets, manifest, logo, and recording processor, only falls back for public navigation on network failure. No API response, map tile, private project, recording or GPS history caching. Requires first successful online load and device support. Explicit local setup save/load stores validated musical controls only. Explicit Pin action uses existing single-place manual storage; Follow GPS restores tracking. No automatic offline weather readings; missing data remain unavailable.
+- Weather: required fields and timestamp validated, stale/malformed input falls back to neutral unavailable controls; selected location time zone drives traffic scheduling (solar approximation if timezone unavailable), astronomical altitude and illumination consistently drive engine fields. Source interval/time and model provenance in diagnostics.
+- Atlas: search and reserved marker QR PNG export target the canonical production URL, which is not live until the review branch is published; do not deploy physical doves until route and land-owner permission are verified. Original recordings still absent.
+- Rail: Metro-North public GTFS-RT endpoint (MTA developer resources, subject to terms); only fresh valid vehicle positions in the defined region and within 5 km are sonified and grouped under Artificial. Static schedules, stale feeds, unsupported geography and browser/network failures are not presented as live observations. No raw vehicle IDs or precise user coordinates are sent to MTA or retained persistently. Feed/browser CORS and actual provider behavior unverified; no freight, global rail, or vessel coverage claimed.
+- Archive: local bounded seeded renderer accepts six explicitly timed source windows (provider/basis required) and writes deterministic mono PCM16 WAV plus checksum manifest. Duration-preserving overlaps, peak cap, atomic files and idempotent reuse. Development 1–60 seconds per window only; provider ingestion, day gallery, full-scale worker/API and nightly schedules not deployed. Test fixture is synthetic, not a historical observation. CLI: `PYTHONPATH=packages/codex-audio/src python -m codex_audio.archive_render input.json output --seconds 60`. See test_archive_render.py for the source-schema fixture.
+- Chaos environment: deterministic 16-step candidate event proposal added for developer tests only. No UI, scheduler, live playback integration, provider cost, or active music generation.
+
+- Follow-up verification: 30 Node tests and 3 Python tests pass locally. Production build checked before pushing; actual browser/device/provider validation remains outstanding.

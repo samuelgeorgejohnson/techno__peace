@@ -35,6 +35,9 @@ export interface CurrentWeatherSignalPayload {
   dailyRainMm: number;
   showersMm: number;
   status: SignalStatus;
+  sourceTimestampMs?: number;
+  fetchedAtMs?: number;
+  timezone?: string;
 }
 
 /**
@@ -46,6 +49,7 @@ export type AudioEngineSignalPayload = Omit<CurrentWeatherSignalPayload, "status
   pressure: number;
   sunLevel: number;
   moonLevel: number;
+  moonIllumination?: number;
   birdsLevel?: number;
   chimesLevel?: number;
   airMix?: number;
@@ -56,6 +60,8 @@ export type AudioEngineSignalPayload = Omit<CurrentWeatherSignalPayload, "status
   chaosTempoBpm?: number;
   trafficReliable?: boolean;
   trafficMix?: number;
+  railLevel?: number;
+  railTrim?: number;
   chaosPattern?: ChaosPattern;
   chaosMixer?: Partial<ChaosMixerState>;
   pulseLock?: boolean;

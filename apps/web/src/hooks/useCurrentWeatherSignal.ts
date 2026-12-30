@@ -1,3 +1,5 @@
+import { validateCurrentWeather } from "../lib/weatherReading";
+import { celestialFrame } from "../lib/celestial";
 import { observe, earlierHour, type History, surfaceHistory, type WeatherInput } from "../precipitation";
 import { useEffect, useMemo, useState } from "react";
 import type { CurrentWeatherSignalPayload } from "@technopeace/codex-data/types/SignalPayload";
@@ -28,35 +30,6 @@ const DEFAULT_SIGNAL: CurrentWeatherSignalPayload = {
 
 function clamp(value: number, min: number, max: number) {
   return Math.min(Math.max(value, min), max);
-}
-
-function estimateMoonPhase(date: Date) {
-  const knownNewMoonUtcMs = Date.UTC(2000, 0, 6, 18, 14, 0);
-  const synodicMonthMs = 29.530588853 * 24 * 60 * 60 * 1000;
-  const elapsed = date.getTime() - knownNewMoonUtcMs;
-  const normalized = ((elapsed % synodicMonthMs) + synodicMonthMs) % synodicMonthMs;
-  return normalized / synodicMonthMs;
-}
-
-function estimateSunAltitude(nowIso: string, sunriseIso?: string, sunsetIso?: string) {
-  if (!sunriseIso || !sunsetIso) return 0;
-
-  const now = new Date(nowIso).getTime();
-  const sunrise = new Date(sunriseIso).getTime();
-  const sunset = new Date(sunsetIso).getTime();
-
-  if (Number.isNaN(now) || Number.isNaN(sunrise) || Number.isNaN(sunset)) return 0;
-
-  if (now >= sunrise && now <= sunset) {
-    const daylightProgress = clamp((now - sunrise) / Math.max(sunset - sunrise, 1), 0, 1);
-    return Math.sin(daylightProgress * Math.PI) * 90;
-  }
-
-  const nextSunrise = now < sunrise ? sunrise : sunrise + 24 * 60 * 60 * 1000;
-  const lastSunset = now > sunset ? sunset : sunset - 24 * 60 * 60 * 1000;
-  const nightSpan = Math.max(nextSunrise - lastSunset, 1);
-  const nightProgress = clamp((now - lastSunset) / nightSpan, 0, 1);
-  return -Math.sin(nightProgress * Math.PI) * 90;
 }
 
 export function useCurrentWeatherSignal() {
@@ -121,27 +94,23 @@ export function useCurrentWeatherSignal() {
         const currentTime =
           typeof currentWeather.time === "string" ? currentWeather.time : new Date().toISOString();
         const day = daily.time?.indexOf(currentTime.slice(0, 10)) ?? -1;
-        const readingTime = Date.parse(currentTime + "Z") - Number(payload.utc_offset_seconds) * 1000;
-        if (!Number.isFinite(readingTime) || readingTime > Date.now() + 900000 || Date.now() - readingTime > 3600000) {
-          throw new Error("Expired weather interval");
-        }
+        const {observedAtMs:readingTime,timezone}=validateCurrentWeather(payload,Date.now());
+        const sky=celestialFrame(coords.lat,coords.lon,Date.now());
         if (history && readingTime < history.reading.at) return;
         const value = (key: string, scale = 1) => Number.isFinite(currentWeather[key])
           ? currentWeather[key] / scale : undefined;
         const reading = {at: readingTime, place: coords.lat + "," + coords.lon,
           pressure:value("pressure_msl"), temp:value("temperature_2m"), mm:value("precipitation")};
         history = observe(reading, history, earlierHour(payload.hourly, reading, payload.utc_offset_seconds));
-        const sunrise = daily.sunrise?.[day];
-        const sunset = daily.sunset?.[day];
 
         setSignal({
           cloudCover: clamp((Number(currentWeather.cloud_cover) || 0) / 100, 0, 1),
           windMps: Math.max(Number(currentWeather.wind_speed_10m) || 0, 0) / 3.6,
           humidityPct: clamp(Number(currentWeather.relative_humidity_2m) || 0, 0, 100),
-          sunAltitudeDeg: estimateSunAltitude(currentTime, sunrise, sunset),
-          moonPhase: estimateMoonPhase(new Date(currentTime)),
+          sunAltitudeDeg: sky.sun.altitudeDeg,
+          moonPhase: sky.phase,
           temperatureC: Number(currentWeather.temperature_2m) || 0,
-          isDay: Boolean(currentWeather.is_day),
+          isDay: sky.sun.altitudeDeg>=0,
           latitude: coords.lat,
           longitude: coords.lon,
           altitudeM: Number(payload.elevation) || DEFAULT_SIGNAL.altitudeM,
@@ -157,14 +126,15 @@ export function useCurrentWeatherSignal() {
           dailyRainMm: Number(daily.rain_sum?.[day]) || 0,
           showersMm: Number(currentWeather.showers) || 0,
           status: "live",
+          sourceTimestampMs: readingTime, fetchedAtMs: Date.now(), timezone,
         });
       } catch (error) {
         if (controller.signal.aborted) return;
 
         setSignal((current) => ({
-          ...current,
-          sunAltitudeDeg: current.status === "live" ? current.sunAltitudeDeg : -24,
-          isDay: current.status === "live" ? current.isDay : false,
+          ...DEFAULT_SIGNAL,
+          // Retain only provenance, not stale conditions as current observations.
+          sourceTimestampMs: current.sourceTimestampMs, fetchedAtMs: current.fetchedAtMs, timezone:current.timezone,
           latitude: coords.lat,
           longitude: coords.lon,
           altitudeM: current.altitudeM || DEFAULT_SIGNAL.altitudeM,
@@ -193,5 +163,5 @@ export function useCurrentWeatherSignal() {
     };
   }, [coords.lat, coords.lon, locationError]);
 
-  return signal;
+  return signal.latitude===coords.lat&&signal.longitude===coords.lon?signal:{...DEFAULT_SIGNAL,latitude:coords.lat,longitude:coords.lon,status:"loading" as const};
 }

@@ -8,3 +8,9 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     <App />
   </React.StrictMode>
 );
+
+// Only production assets are immutable. Stay offline-capable after the first
+// successful shell install; never cache external provider responses.
+if(import.meta.env.PROD && "serviceWorker" in navigator) {
+  window.addEventListener("load",()=>{void navigator.serviceWorker.register("/sw.js").catch(()=>{/* online app remains usable */});});
+}

@@ -32,10 +32,11 @@ def generate_noise(
     duration_s: float,
     sample_rate: int,
     amplitude: float = 0.2,
+    rng: np.random.Generator | None = None,
 ) -> np.ndarray:
     """Simple white noise."""
     n_samples = int(sample_rate * duration_s)
-    sig = amplitude * np.random.randn(n_samples)
+    sig = amplitude * (rng.standard_normal(n_samples) if rng is not None else np.random.randn(n_samples))
     return sig.astype(np.float32)
 
 
