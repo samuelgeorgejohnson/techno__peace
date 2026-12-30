@@ -5,7 +5,7 @@ import { precipitation, weatherGain, type Conditions } from "../precipitation";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CelestialMixerState, CelestialSignals } from "@technopeace/codex-data/types/CelestialSignals";
 import type { AirSignal, ManMadeMixerState } from "@technopeace/codex-data/types/ManMadeSignals";
-import type { AudioEngineSignalPayload, ChaosLaneId, ChaosPattern } from "@technopeace/codex-data/types/SignalPayload";
+import type { AudioEngineSignalPayload, ChaosLaneId, ChaosPattern, ChaosMixerChannel, ChaosMixerState } from "@technopeace/codex-data/types/SignalPayload";
 import { derivePlaceBaseFrequency, useAudioEngine } from "../hooks/useAudioEngine";
 import type { AudioMonitorState } from "../hooks/useAudioEngine";
 import { useCurrentWeatherSignal } from "../hooks/useCurrentWeatherSignal";
@@ -14,6 +14,7 @@ import { visualSky, WeatherScene } from "./WeatherScene";
 import SplashIntro from "./SplashIntro";
 import { useCelestialFrame } from "../hooks/useCelestialFrame";
 import { modulationPercent } from "../lib/mixerActivity";
+import { DEFAULT_CHAOS_MIX } from "../lib/chaosMixer";
 
 function clamp01(x: number) {
   return Math.max(0, Math.min(1, x));
@@ -91,7 +92,7 @@ function makeDefaultChaosPattern(): ChaosPattern {
     hat: Array.from({ length: CHAOS_STEPS }, (_, i) => ({ on: i % 2 === 0, accent: i % 4 === 2 })),
   };
 }
-type Channel = { id: string; name: string; detail: string };
+type Channel = { id: string; name: string; detail: string; chaosKey?: ChaosMixerChannel };
 type MixerPage = { id: string; title: string; blurb: string; channels: Channel[] };
 type DiagnosticSourceStatus = "live" | "fallback" | "unavailable" | "user-controlled";
 type DiagnosticRow = {
@@ -152,6 +153,18 @@ const initialMixerPages: MixerPage[] = [
     ],
   },
 ];
+
+const chaosMixerPage: MixerPage = {
+  id: "chaos", title: "Chaos mixer", blurb: "Mix your instrument and sequencer. The rhythm fader controls all four rhythm layers; the environmental mixer pages remain independent.",
+  channels: [
+    {id:"chaosKick", name:"Kick", detail:"Sequenced kick drum", chaosKey:"kick"},
+    {id:"chaosBass", name:"Bass", detail:"Sequenced bass and sub", chaosKey:"bass"},
+    {id:"chaosHat", name:"Hi-hat", detail:"Sequenced hi-hat transients", chaosKey:"hat"},
+    {id:"chaosTexture", name:"Noise texture", detail:"Continuous Chaos hiss", chaosKey:"texture"},
+    {id:"chaosTone", name:"Place tones", detail:"Playable voice, drone and held harmony in Chaos", chaosKey:"tone"},
+    {id:"chaosRhythm", name:"Rhythm master", detail:"Kick, bass, hi-hat and noise together", chaosKey:"rhythm"},
+  ],
+};
 
 const INITIAL_MIX_LEVELS: Record<string, number> = {
   geology:100, wildlife:100, lightning:100, thunder:100, waterways:100, waves:100, tides:100,
@@ -243,6 +256,7 @@ export default function SkyInstrument({
   const [mixerOpen, setMixerOpen] = useState(false);
   const [activePageId, setActivePageId] = useState(initialMixerPages[0].id);
   const [mixLevels, setMixLevels] = useState<Record<string, number>>(INITIAL_MIX_LEVELS);
+  const [chaosMixer, setChaosMixer] = useState<ChaosMixerState>({...DEFAULT_CHAOS_MIX});
   const [hasCompletedSplash, setHasCompletedSplash] = useState(false);
   const completeSplash=useCallback(()=>setHasCompletedSplash(true),[]);
   const [isCompactHud, setIsCompactHud] = useState(false);
@@ -289,10 +303,11 @@ export default function SkyInstrument({
     };
   }, []);
   const dronePressure = 0.58;
-  const activePage = useMemo(
-    () => initialMixerPages.find((page) => page.id === activePageId) ?? initialMixerPages[0],
-    [activePageId],
+  const mixerPages = useMemo(
+    () => performanceMode === "chaos" || holdChaos ? [chaosMixerPage, ...initialMixerPages] : initialMixerPages,
+    [performanceMode, holdChaos],
   );
+  const activePage = mixerPages.find((page) => page.id === activePageId) ?? mixerPages[0];
   const rawWind = weather.status==="live" ? clamp01(weather.windMps / 20) : 0;
   const conditions = useMemo(() => precipitation(weather,local.ground), [weather,local.ground]);
   const currentRainMm = conditions.mm;
@@ -606,6 +621,7 @@ export default function SkyInstrument({
       chaosTempoBpm,
       trafficReliable,
       chaosPattern,
+      chaosMixer,
       pulseLock,
       holdChaos,
       skyHold,
@@ -626,7 +642,7 @@ export default function SkyInstrument({
       liveSkyPitchHz: skyPitchHzFromX(lastSkyPointRef.current.x),
       chaosVoiceActive,
     };
-  }, [conditions, rainMix, localLevels, weather.rainMm, weather.showersMm, activeTouches, birdsMix, chaosBassSequence, chaosPattern, chaosReferenceHz, chaosScaleDegree, chaosTempoBpm, chaosVoiceActive, chimesMix, effectiveHumidity, effectiveMoon, rainTarget, effectiveSun, effectiveWind, hatPitchSemitones, heldSkyReferenceHz, heldSkyVoices, holdChaos, kickPitchSemitones, manMadeAir.road, manMadeAir.status, manMadeMix.air, manMadeMix.road, octaveShift, performanceMode, placeDroneMix, pulseLock, resolvedAirSignal, skyHold, skyPitchHzFromX, trafficReliable, weather.altitudeM, weather.cloudCover, weather.dailyRainMm, weather.isDay, weather.latitude, weather.longitude, weather.moonPhase, weather.precipitationMm, weather.sunAltitudeDeg, weather.temperatureC]);
+  }, [conditions, rainMix, localLevels, weather.rainMm, weather.showersMm, activeTouches, birdsMix, chaosBassSequence, chaosMixer, chaosPattern, chaosReferenceHz, chaosScaleDegree, chaosTempoBpm, chaosVoiceActive, chimesMix, effectiveHumidity, effectiveMoon, rainTarget, effectiveSun, effectiveWind, hatPitchSemitones, heldSkyReferenceHz, heldSkyVoices, holdChaos, kickPitchSemitones, manMadeAir.road, manMadeAir.status, manMadeMix.air, manMadeMix.road, octaveShift, performanceMode, placeDroneMix, pulseLock, resolvedAirSignal, skyHold, skyPitchHzFromX, trafficReliable, weather.altitudeM, weather.cloudCover, weather.dailyRainMm, weather.isDay, weather.latitude, weather.longitude, weather.moonPhase, weather.precipitationMm, weather.sunAltitudeDeg, weather.temperatureC]);
 
   useEffect(() => {
     if (!isRunning) return;
@@ -905,12 +921,13 @@ export default function SkyInstrument({
   useEffect(()=>{
     if(!isRunning||(!mixerOpen&&!diagnosticsOpen)){setActivity({});return;}
     const sample=()=>setActivity(readActivity());
-    sample(); const timer=window.setInterval(sample,85);
+    sample(); const timer=window.setInterval(sample,activePage.id === "chaos" ? 40 : 85);
     return ()=>window.clearInterval(timer);
-  },[isRunning,mixerOpen,diagnosticsOpen,readActivity]);
+  },[isRunning,mixerOpen,diagnosticsOpen,readActivity,activePage.id]);
 
   function channelDisplayPercent(channelId: string) {
     if(!isRunning||channelId==="harbor"||channelId==="train")return 0;
+    if(channelId==="chaosTone")return performanceMode === "chaos" ? activity.placeDrone ?? 0 : 0;
     if(channelId==="humidity")return modulationPercent(effectiveHumidity,weather.status==="live");
     if(channelId==="sun")return modulationPercent(effectiveSun,astronomy.sun.altitudeDeg>=0);
     if(channelId==="moon")return modulationPercent(effectiveMoon,astronomy.moon.altitudeDeg>=0);
@@ -918,6 +935,8 @@ export default function SkyInstrument({
   }
 
   function channelStatusText(channelId: string) {
+    if (channelId === "chaosTone") return performanceMode === "chaos" ? "Chaos tone bus" : "Switch to Chaos to adjust";
+    if (channelId.startsWith("chaos")) return performanceMode === "chaos" || holdChaos ? "Sequencer audio" : "Inactive";
     if (layers.includes(channelId as Layer)) return sources[channelId as Layer].note;
     if (channelId==="harbor") return "No vessel feed";
     if (channelId === "wind") return weather.status==="live" ? `${weather.windMps.toFixed(1)} m/s • gusts ${weather.gustMps?.toFixed(1) ?? "—"} m/s` : "Weather unavailable";
@@ -1220,6 +1239,7 @@ export default function SkyInstrument({
           onPointerUp={stopMixerEvent}
           onClick={(e) => {
             e.stopPropagation();
+            if (!mixerOpen && performanceMode === "chaos") setActivePageId("chaos");
             setMixerOpen((open) => !open);
           }}
           aria-label={mixerOpen ? "Close mixer" : "Open mixer"}
@@ -1591,9 +1611,9 @@ export default function SkyInstrument({
               background:
                 "linear-gradient(180deg, rgba(14, 20, 38, 0.92), rgba(9, 14, 28, 0.92))",
               boxShadow: "0 32px 60px rgba(0,0,0,0.35)",
-              padding: 28,
+              padding: activePage.id === "chaos" ? "clamp(12px, 3vw, 28px)" : 28,
               display: "grid",
-              gap: 24,
+              gap: activePage.id === "chaos" ? 16 : 24,
               maxHeight: `calc(100dvh - ${safeInsetTop} - ${safeInsetBottom} - 20px)`,
               overflowY: "auto",
               WebkitOverflowScrolling: "touch",
@@ -1651,7 +1671,7 @@ export default function SkyInstrument({
                     e.stopPropagation();
                     setMixerOpen(false);
                   }}
-                  aria-label="Back to sky mode"
+                  aria-label={`Back to ${performanceMode === "chaos" ? "Chaos" : "Sky"} mode`}
                   style={{
                     padding: "12px 18px",
                     borderRadius: 14,
@@ -1663,9 +1683,9 @@ export default function SkyInstrument({
                     minHeight: 44,
                   }}
                 >
-                  ← Back to Sky
+                  ← Back to {performanceMode === "chaos" ? "Chaos" : "Sky"}
                 </button>
-                {initialMixerPages.map((page) => {
+                {mixerPages.map((page) => {
                   const isActive = page.id === activePage.id;
                   return (
                     <button
@@ -1698,26 +1718,26 @@ export default function SkyInstrument({
             <div
               style={{
                 display: "grid",
-                gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
-                gap: 18,
-                alignItems: "end",
+                gridTemplateColumns: activePage.id === "chaos" ? "repeat(auto-fit, minmax(min(100%, 112px), 1fr))" : "repeat(auto-fit, minmax(180px, 1fr))",
+                gap: activePage.id === "chaos" ? 8 : 18,
+                alignItems: activePage.id === "chaos" ? "stretch" : "end",
               }}
             >
               {activePage.channels.map((channel) => (
                 <div
                   key={channel.id}
                   style={{
-                    padding: 18,
+                    padding: channel.chaosKey ? 10 : 18,
                     borderRadius: 22,
                     border: "1px solid rgba(255,255,255,0.08)",
                     background: "rgba(255,255,255,0.04)",
-                    minHeight: 320,
+                    minHeight: channel.chaosKey ? 245 : 320,
                     display: "grid",
                     gap: 12,
                   }}
                 >
                   <div>
-                    <div
+                    {!channel.chaosKey && <div
                       style={{
                         fontSize: 12,
                         letterSpacing: "0.15em",
@@ -1726,11 +1746,11 @@ export default function SkyInstrument({
                       }}
                     >
                       Channel
-                    </div>
-                    <div style={{ marginTop: 10, fontSize: 22, color: "white", fontWeight: 600 }}>
+                    </div>}
+                    <div style={{ marginTop: channel.chaosKey ? 0 : 10, fontSize: channel.chaosKey ? 16 : 22, color: "white", fontWeight: 600 }}>
                       {channel.name}
                     </div>
-                    <div style={{ marginTop: 8, color: "rgba(255,255,255,0.68)", lineHeight: 1.45 }}>
+                    <div style={{ marginTop: 8, fontSize: channel.chaosKey ? 12 : undefined, color: "rgba(255,255,255,0.68)", lineHeight: 1.45 }}>
                       {channel.detail}
                     </div>
                   </div>
@@ -1741,6 +1761,8 @@ export default function SkyInstrument({
                       alignItems: "center",
                       justifyContent: "space-between",
                       color: "rgba(255,255,255,0.82)",
+                      fontSize: channel.chaosKey ? 12 : undefined,
+                      flexWrap: channel.chaosKey ? "wrap" : undefined,
                     }}
                   >
                     <span>{["humidity","sun","moon"].includes(channel.id)?"Modulation":"Live audio activity"}</span>
@@ -1750,23 +1772,27 @@ export default function SkyInstrument({
                     {channelStatusText(channel.id)}
                   </div>
 
+                  {channel.chaosKey && <div style={{fontSize:12,color:"rgba(255,255,255,.8)"}}>Fader: {Math.round(chaosMixer[channel.chaosKey]*100)}%</div>}
                   <input
                     type="range"
                     min={0}
-                    max={200}
-                    disabled={channel.id==="harbor"||channel.id==="train"}
-                    value={channel.id==="harbor"||channel.id==="train"?0:mixLevels[channel.id] ?? 100}
+                    max={channel.chaosKey ? 100 : 200}
+                    disabled={channel.id==="harbor"||channel.id==="train"||(channel.chaosKey === "tone" && performanceMode !== "chaos")}
+                    value={channel.chaosKey ? Math.round(chaosMixer[channel.chaosKey] * 100) : channel.id==="harbor"||channel.id==="train"?0:mixLevels[channel.id] ?? 100}
                     onPointerDown={stopMixerPropagation}
                     onPointerMove={stopMixerPropagation}
                     onPointerUp={stopMixerPropagation}
                     onPointerCancel={stopMixerPropagation}
                     onClick={stopMixerPropagation}
-                    onChange={(e) =>
-                      updateChannelLevel(channel.id, Number(e.currentTarget.value))
-                    }
+                    onChange={(e) => {
+                      const value = Number(e.currentTarget.value);
+                      const key = channel.chaosKey;
+                      if (key) setChaosMixer(prev => ({...prev, [key]: value / 100}));
+                      else updateChannelLevel(channel.id, value);
+                    }}
                     aria-label={`${channel.name} trim`}
-                    aria-valuetext={`${mixLevels[channel.id]??100}% trim`}
-                    style={{ writingMode: "vertical-lr", touchAction:"none", width: "100%", height: 160 }}
+                    aria-valuetext={`${channel.chaosKey ? Math.round(chaosMixer[channel.chaosKey]*100) : mixLevels[channel.id]??100}% trim`}
+                    style={{ writingMode: "vertical-lr", direction:channel.chaosKey ? "rtl" : undefined, touchAction:"none", width: "100%", height: channel.chaosKey ? 135 : 160 }}
                   />
 
                   <div

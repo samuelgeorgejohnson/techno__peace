@@ -60,3 +60,32 @@ test("portable tuning is unchanged and offline weather cannot masquerade as live
   assert.equal(a.placeHz,derivePlaceBaseFrequency(lat,lon));assert.equal(a.source,"unavailable");
   assert.equal(offlineControls({schema:1,atMs:now-1000,location:{latitude:lat,longitude:lon},weather:{provider:"fixture",observedAtMs:now-100,windMps:4,cloudCover:.3}},now).source,"cached");
 });
+
+import { chaosMixerGains, DEFAULT_CHAOS_MIX, wireChaosRhythmBuses } from "../src/lib/chaosMixer.ts";
+
+test("Chaos faders are independent, unity retains the original mix, and Sky tone is unchanged",()=>{
+  assert.deepEqual(chaosMixerGains(undefined,"chaos",false),DEFAULT_CHAOS_MIX);
+  assert.deepEqual(chaosMixerGains({kick:0,bass:.35,hat:1,texture:0,rhythm:.5,tone:.2},"chaos",false),
+    {kick:0,bass:.175,hat:.5,texture:0,rhythm:.5,tone:.2});
+  assert.deepEqual(chaosMixerGains({tone:0},"sky",false),{kick:0,bass:0,hat:0,texture:0,rhythm:0,tone:1});
+  assert.deepEqual(chaosMixerGains({tone:0,kick:0},"sky",true),{kick:0,bass:1,hat:1,texture:1,rhythm:1,tone:1});
+  assert.deepEqual(chaosMixerGains({rhythm:0},"chaos",false),{kick:0,bass:0,hat:0,texture:0,rhythm:0,tone:1});
+  assert.equal(chaosMixerGains({kick:99},"chaos",false).kick,1);
+  assert.equal(chaosMixerGains({bass:NaN},"chaos",false).bass,1);
+});
+test("Chaos rhythm graph gives kick, bass, hat and hiss their own fader/meter path",()=>{
+  const node = () => ({outputs:[],fftSize:0,connect(target){this.outputs.push(target)},getFloatTimeDomainData(samples){samples.fill(0)}});
+  const nodes = Object.fromEntries(["kick","bass","hat","texture","kickFilter","bassFilter","rhythm","duck","master"].map(id=>[id,node()]));
+  const meters = wireChaosRhythmBuses({createAnalyser:node},nodes);
+  assert.deepEqual(nodes.kick.outputs,[nodes.kickFilter]); assert.deepEqual(nodes.bass.outputs,[nodes.bassFilter]);
+  assert.deepEqual(nodes.kickFilter.outputs,[meters.get("chaosKick").node]);
+  assert.deepEqual(nodes.bassFilter.outputs,[meters.get("chaosBass").node]);
+  assert.deepEqual(nodes.hat.outputs,[meters.get("chaosHat").node]);
+  assert.deepEqual(nodes.texture.outputs,[meters.get("chaosTexture").node]);
+  for(const key of ["chaosKick","chaosBass","chaosHat","chaosTexture"]) {
+    assert.deepEqual(meters.get(key).node.outputs,[nodes.rhythm]);
+    assert.equal(meters.get(key).read(),0);
+  }
+  assert.deepEqual(nodes.rhythm.outputs,[nodes.duck]);assert.deepEqual(nodes.duck.outputs,[meters.get("chaosRhythm").node]);
+  assert.deepEqual(meters.get("chaosRhythm").node.outputs,[nodes.master]);
+});

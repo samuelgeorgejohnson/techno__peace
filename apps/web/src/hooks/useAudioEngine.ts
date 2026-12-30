@@ -1,3 +1,4 @@
+import { chaosMixerGains, wireChaosRhythmBuses } from "../lib/chaosMixer";
 import { createActivityMeter } from "../lib/mixerActivity";
 import { renderWind, windLevel } from "../wind";
 import { layers, type Levels } from "../place";
@@ -110,6 +111,7 @@ export function useAudioEngine() {
   const trafficGainRef = useRef<GainNode | null>(null);
   const chaosGainRef = useRef<GainNode | null>(null);
   const chaosKickGainRef = useRef<GainNode | null>(null);
+  const chaosBassGainRef = useRef<GainNode | null>(null);
   const chaosHatGainRef = useRef<GainNode | null>(null);
 
   const baseFilterRef = useRef<BiquadFilterNode | null>(null);
@@ -137,6 +139,7 @@ export function useAudioEngine() {
   const chimeGainRef = useRef<GainNode | null>(null);
   const trafficFilterRef = useRef<BiquadFilterNode | null>(null);
   const chaosBassFilterRef = useRef<BiquadFilterNode | null>(null);
+  const chaosKickFilterRef = useRef<BiquadFilterNode | null>(null);
   const chaosHatFilterRef = useRef<BiquadFilterNode | null>(null);
   const chaosNoiseGainRef = useRef<GainNode | null>(null);
   const chaosDuckGainRef = useRef<GainNode | null>(null);
@@ -204,6 +207,7 @@ export function useAudioEngine() {
     trafficGainRef.current = null;
     chaosGainRef.current = null;
     chaosKickGainRef.current = null;
+    chaosBassGainRef.current = null;
     chaosHatGainRef.current = null;
 
     baseFilterRef.current = null;
@@ -231,6 +235,7 @@ export function useAudioEngine() {
     chimeGainRef.current = null;
     trafficFilterRef.current = null;
     chaosBassFilterRef.current = null;
+    chaosKickFilterRef.current = null;
     chaosHatFilterRef.current = null;
     chaosNoiseGainRef.current = null;
     chaosDuckGainRef.current = null;
@@ -319,6 +324,9 @@ export function useAudioEngine() {
     const chaosKickGain = ctx.createGain();
     chaosKickGain.gain.value = 0;
     chaosKickGainRef.current = chaosKickGain;
+    const chaosBassGain = ctx.createGain();
+    chaosBassGain.gain.value = 0;
+    chaosBassGainRef.current = chaosBassGain;
     const chaosHatGain = ctx.createGain();
     chaosHatGain.gain.value = 0;
     chaosHatGainRef.current = chaosHatGain;
@@ -520,6 +528,11 @@ export function useAudioEngine() {
     chaosBassFilter.frequency.value = 220;
     chaosBassFilter.Q.value = 1.1;
     chaosBassFilterRef.current = chaosBassFilter;
+    const chaosKickFilter = ctx.createBiquadFilter();
+    chaosKickFilter.type = "lowpass";
+    chaosKickFilter.frequency.value = 220;
+    chaosKickFilter.Q.value = 1.1;
+    chaosKickFilterRef.current = chaosKickFilter;
     const chaosHatFilter = ctx.createBiquadFilter();
     chaosHatFilter.type = "highpass";
     chaosHatFilter.frequency.value = 3800;
@@ -604,16 +617,16 @@ export function useAudioEngine() {
     trafficFilter.connect(trafficGain);
     noiseSrc.connect(chaosHatFilter);
     chaosHatFilter.connect(chaosNoiseGain);
-    chaosNoiseGain.connect(chaosHatGain);
 
     for(const [id,bus] of [["placeDrone",baseDroneGain],["chimes",celestialGain],["birds",lifeGain],["air",airGain],["traffic",trafficGain]] as const) {
       meters.current.set(id,createActivityMeter(ctx,bus,masterGain));
     }
-    chaosKickGain.connect(chaosBassFilter);
-    chaosBassFilter.connect(chaosGain);
-    chaosHatGain.connect(chaosGain);
-    chaosGain.connect(chaosDuckGain);
-    chaosDuckGain.connect(masterGain);
+    // Independent post-fader meters with the original filter behavior at unity.
+    for (const [id,meter] of wireChaosRhythmBuses(ctx,{
+      kick:chaosKickGain, bass:chaosBassGain, hat:chaosHatGain, texture:chaosNoiseGain,
+      kickFilter:chaosKickFilter, bassFilter:chaosBassFilter,
+      rhythm:chaosGain, duck:chaosDuckGain, master:masterGain,
+    })) meters.current.set(id,meter);
     masterGain.connect(ctx.destination);
 
     lfo.connect(lfoGain);
@@ -686,6 +699,7 @@ export function useAudioEngine() {
     const airMix = clamp(p.airMix ?? 1, 0, 2);
     const isChaosPerformance = p.performanceMode === "chaos";
     const isChaosMode = isChaosPerformance || Boolean(p.holdChaos);
+    const chaosMixer = chaosMixerGains(p.chaosMixer, p.performanceMode, Boolean(p.holdChaos));
     const trafficReliable = p.trafficReliable === true;
     const trafficTrim=clamp(p.trafficMix??1,0,2);
 
@@ -915,7 +929,7 @@ export function useAudioEngine() {
       nextTrafficEventRef.current=now+Math.max(4,-Math.log(Math.max(1e-9,1-Math.random()))*60/eventsPerMinute);
     }
 
-    if (isChaosMode && chaosKickGainRef.current && chaosHatGainRef.current) {
+    if (isChaosMode && chaosKickGainRef.current && chaosBassGainRef.current && chaosHatGainRef.current) {
       const pattern = p.chaosPattern;
       const laneSteps = pattern?.kick?.length ?? 16;
       chaosStepsRef.current = laneSteps;
@@ -971,7 +985,7 @@ export function useAudioEngine() {
           bass.connect(bassFilter);
           bassSub.connect(bassFilter);
           bassFilter.connect(bassGain);
-          bassGain.connect(chaosKickGainRef.current);
+          bassGain.connect(chaosBassGainRef.current);
           bass.start(stepTime);
           bassSub.start(stepTime);
           bass.stop(stepTime + 0.52);
@@ -990,7 +1004,7 @@ export function useAudioEngine() {
 
         if (chaosDuckGainRef.current && isKickStep && p.pulseLock) {
           chaosDuckGainRef.current.gain.cancelScheduledValues(stepTime);
-          const pulseDepth = clamp(0.08 + pressure * 0.08, 0.06, 0.17);
+          const pulseDepth = clamp(0.08 + pressure * 0.08, 0.06, 0.17) * chaosMixer.kick;
           chaosDuckGainRef.current.gain.setValueAtTime(1 - pulseDepth, stepTime);
           chaosDuckGainRef.current.gain.linearRampToValueAtTime(1, stepTime + 0.18);
         }
@@ -1121,7 +1135,7 @@ export function useAudioEngine() {
     );
 
     masterGainRef.current?.gain.setTargetAtTime(master, now, 0.12);
-    baseDroneGainRef.current?.gain.setTargetAtTime(baseDroneMix * droneDuck * gate(monitorState.baseDrone), now, 0.22);
+    baseDroneGainRef.current?.gain.setTargetAtTime(baseDroneMix * droneDuck * gate(monitorState.baseDrone) * chaosMixer.tone, now, 0.22);
     mainSignalGainRef.current?.gain.setTargetAtTime(
       clamp(1 + substructureMix * 0.35, 1, 1.15) * gate(monitorState.baseDrone),
       now,
@@ -1134,11 +1148,16 @@ export function useAudioEngine() {
     trafficGainRef.current?.gain.setTargetAtTime((trafficReliable ? trafficLayerMix * trafficRumbleGain * trafficTrim : 0) * gate(monitorState.traffic), now, 0.2);
     // Chaos percussion is an instrument output, not part of the traffic monitor.
     chaosGainRef.current?.gain.setTargetAtTime(chaosMix, now, 0.08);
-    chaosNoiseGainRef.current?.gain.setTargetAtTime(chaosHatNoiseMix, now, 0.08);
-    chaosKickGainRef.current?.gain.setTargetAtTime(chaosKickMix, now, 0.04);
-    chaosHatGainRef.current?.gain.setTargetAtTime(chaosHatMix, now, 0.04);
-    chaosBassFilterRef.current?.frequency.setTargetAtTime(clamp(120 + (1 - y) * 420 + pressure * 220, 90, 700), now, 0.06);
-    chaosBassFilterRef.current?.Q.setTargetAtTime(clamp(0.8 + pressure * 1.5, 0.8, 2.4), now, 0.06);
+    // Continuous noise previously passed through the hat gain. Retain that
+    // factor (at unity trim) without tying it to the new hi-hat fader.
+    chaosNoiseGainRef.current?.gain.setTargetAtTime(chaosHatNoiseMix * chaosHatMix * chaosMixer.texture, now, 0.06);
+    chaosKickGainRef.current?.gain.setTargetAtTime(chaosKickMix * chaosMixer.kick, now, 0.04);
+    chaosBassGainRef.current?.gain.setTargetAtTime(chaosKickMix * chaosMixer.bass, now, 0.04);
+    chaosHatGainRef.current?.gain.setTargetAtTime(chaosHatMix * chaosMixer.hat, now, 0.04);
+    for (const filter of [chaosKickFilterRef.current, chaosBassFilterRef.current]) {
+      filter?.frequency.setTargetAtTime(clamp(120 + (1 - y) * 420 + pressure * 220, 90, 700), now, 0.06);
+      filter?.Q.setTargetAtTime(clamp(0.8 + pressure * 1.5, 0.8, 2.4), now, 0.06);
+    }
     chaosHatFilterRef.current?.frequency.setTargetAtTime(clamp(1300 + (1 - y) * 2600 + windNorm * 380, 1100, 4800), now, 0.08);
     if (!p.pulseLock) chaosDuckGainRef.current?.gain.setTargetAtTime(1, now, 0.2);
 
