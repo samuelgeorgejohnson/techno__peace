@@ -9,8 +9,12 @@ from urllib.request import Request, urlopen
 
 from fastapi import FastAPI, Query
 from fastapi.responses import HTMLResponse
+from fastapi.middleware.cors import CORSMiddleware
 
 app = FastAPI(title="TechnoPeace API")
+# Explicit web origins only; never expose a provider key to the client.
+allowed_origins=[x.strip() for x in os.getenv("TECHNOPEACE_WEB_ORIGINS","https://technopeace.org").split(",") if x.strip()]
+app.add_middleware(CORSMiddleware,allow_origins=allowed_origins,allow_methods=["GET"],allow_headers=["Accept"])
 
 DEFAULT_AIR_RADIUS_KM = 80
 DEFAULT_AIR_TIMEOUT_MS = 8_000
@@ -94,7 +98,7 @@ def _fetch_tomtom_road_signal(
         with urlopen(request, timeout=5) as response:
             payload = json.loads(response.read().decode("utf-8"))
     except (HTTPError, URLError, TimeoutError, ValueError, json.JSONDecodeError) as error:
-        return None, f"TomTom traffic request failed: {error}"
+        return None, "TomTom traffic request unavailable"
 
     flow = payload.get("flowSegmentData")
     if not isinstance(flow, dict):
@@ -144,8 +148,8 @@ def health():
 
 @app.get("/signals")
 def signals(
-    lat: float = Query(..., description="Latitude for signal lookup."),
-    lon: float = Query(..., description="Longitude for signal lookup."),
+    lat: float = Query(..., ge=-90, le=90, description="Latitude for signal lookup."),
+    lon: float = Query(..., ge=-180, le=180, description="Longitude for signal lookup."),
 ):
     """
     Server-owned signal endpoint.
@@ -179,19 +183,20 @@ def signals(
             capture_output=True,
             text=True,
             check=False,
+            timeout=air_runtime["timeoutMs"]/1000+3,
         )
 
         stdout_payload = worker_process.stdout.strip() or "{}"
         parsed_worker_response = json.loads(stdout_payload)
 
         air = parsed_worker_response.get("air")
-        air_error = parsed_worker_response.get("error")
+        air_error = "Air provider unavailable" if parsed_worker_response.get("error") else None
         if air is not None:
             air_status = "live"
         elif not air_error:
             air_error = f"Air worker exited with status {worker_process.returncode}."
-    except (json.JSONDecodeError, OSError, ValueError) as error:
-        air_error = f"Air signal worker invocation failed: {error}"
+    except (json.JSONDecodeError, OSError, ValueError, subprocess.TimeoutExpired) as error:
+        air_error = "Air signal worker unavailable"
 
     road, road_error = _fetch_tomtom_road_signal(lat=lat, lon=lon)
     if road is not None:

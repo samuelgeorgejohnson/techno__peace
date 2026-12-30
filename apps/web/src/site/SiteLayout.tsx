@@ -39,9 +39,10 @@ export default function SiteLayout({
             <img src="/assets/logo/technopeace-dove.svg" className="tp-site-logo" alt="" />
           </a>
           <nav className="tp-site-nav" aria-label="Primary">
-            <NavLink href="/about" label="About" />
-            <NavLink href="/mission" label="Mission" />
-            <NavLink href="/field-recordings" label="Field Recordings" />
+            <NavLink href="/sky" label="Instrument" />
+            <NavLink href="/atlas" label="Atlas" />
+            <NavLink href="/field-labs" label="Field Labs" />
+            <NavLink href="/artist-statement" label="Statement" />
             <NavLink href="/contact" label="Contact" />
           </nav>
         </header>
@@ -52,14 +53,14 @@ export default function SiteLayout({
           <p>{description}</p>
           {showHeroActions ? (
             <div className="tp-site-actions">
-              <a className="tp-site-primary" href="/sky">Enter Sky Mode</a>
-              <a className="tp-site-secondary" href="/about">Explore the World</a>
+              <a className="tp-site-primary" href="/sky">Tune this place</a>
+              <a className="tp-site-secondary" href="/atlas">Explore Atlas</a>
             </div>
           ) : null}
         </div>
       </section>
 
-      <section className="tp-site-lower">{children}</section>
+      {children && <section className="tp-site-lower">{children}</section>}
     </main>
   );
 }

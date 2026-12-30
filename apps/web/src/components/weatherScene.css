@@ -60,3 +60,11 @@
 @media (prefers-reduced-motion:reduce) {
   .tp-storm-glow {display:none}
 }
+
+/* Shared computed all-sky placement. Celestial objects are visual only. */
+.tp-weather .tp-celestial-orb { right:auto;bottom:auto;width:clamp(30px,5vw,76px);aspect-ratio:1;border-radius:50%;
+  transform:translate(-50%,-50%);transition:top 1.8s ease,left 1.8s ease,opacity 1.1s ease;pointer-events:none; }
+.tp-weather .tp-sun { background:radial-gradient(circle at 42% 40%,#fffde0,#ffdf83 75%);box-shadow:0 0 55px 19px #ffdc7d55; }
+.tp-weather .tp-moon { width:clamp(24px,3.7vw,52px);overflow:hidden;background:radial-gradient(circle at 34% 28%,#eef4ff,#b6c5d9 85%);box-shadow:0 0 26px 8px #e2ebff30; }
+.tp-moon span{position:absolute;inset:0;border-radius:inherit;background:#192d50;}
+@media(prefers-reduced-motion:reduce){.tp-weather .tp-celestial-orb{transition:none}}

@@ -1,0 +1,11 @@
+{
+  "id": "/sky",
+  "name": "TechnoPeace Instrument",
+  "short_name": "TechnoPeace",
+  "start_url": "/sky",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#101b2d",
+  "theme_color": "#101b2d",
+  "icons": [{"src":"/assets/logo/technopeace-dove.svg","sizes":"any","type":"image/svg+xml","purpose":"any"}]
+}

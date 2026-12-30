@@ -5,6 +5,9 @@ import type { ManMadeSignals } from "./ManMadeSignals";
 export type SignalStatus = "idle" | "loading" | "live" | "fallback" | "error";
 
 export type ChaosLaneId = "kick" | "bass" | "hat";
+export type ChaosMixerChannel = ChaosLaneId | "texture" | "rhythm" | "tone";
+/** Linear fader trims, 0 = mute, 1 = original gain. */
+export type ChaosMixerState = Record<ChaosMixerChannel, number>;
 
 export interface ChaosStepState {
   on: boolean;
@@ -32,6 +35,9 @@ export interface CurrentWeatherSignalPayload {
   dailyRainMm: number;
   showersMm: number;
   status: SignalStatus;
+  sourceTimestampMs?: number;
+  fetchedAtMs?: number;
+  timezone?: string;
 }
 
 /**
@@ -43,6 +49,7 @@ export type AudioEngineSignalPayload = Omit<CurrentWeatherSignalPayload, "status
   pressure: number;
   sunLevel: number;
   moonLevel: number;
+  moonIllumination?: number;
   birdsLevel?: number;
   chimesLevel?: number;
   airMix?: number;
@@ -52,7 +59,11 @@ export type AudioEngineSignalPayload = Omit<CurrentWeatherSignalPayload, "status
   performanceMode?: "sky" | "chaos";
   chaosTempoBpm?: number;
   trafficReliable?: boolean;
+  trafficMix?: number;
+  railLevel?: number;
+  railTrim?: number;
   chaosPattern?: ChaosPattern;
+  chaosMixer?: Partial<ChaosMixerState>;
   pulseLock?: boolean;
   holdChaos?: boolean;
   skyHold?: boolean;

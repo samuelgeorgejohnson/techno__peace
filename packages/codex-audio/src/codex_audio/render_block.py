@@ -33,6 +33,7 @@ def render_block(
     signals: Mapping[str, Any],
     duration_s: float = 60.0,
     sample_rate: int = DEFAULT_SAMPLE_RATE,
+    rng: np.random.Generator | None = None,
 ) -> np.ndarray:
     # Extract and clamp inputs
     cloud = float(signals.get("cloudCover", 0.0))
@@ -65,6 +66,7 @@ def render_block(
         duration_s=duration_s,
         sample_rate=sample_rate,
         amplitude=noise_amp,
+        rng=rng,
     )
 
     # LPF cutoff from wind: calm = darker, storm = brighter.
