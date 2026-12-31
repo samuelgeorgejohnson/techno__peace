@@ -81,10 +81,12 @@ export function precipitation(w: WeatherInput, ground: Surface = "Unknown") {
   const showers = live ? positive(w.showersMm) : 0;
   const reported = live ? positive(w.precipitationMm) : 0;
   // Prefer the aggregate. Components describe its composition, not extra water.
-  let mm = reported || rain + showers + snow;
+  // A dry observation overrides residual totals from the reporting interval.
+  const dryCode = [0, 1, 2, 3, 45, 48].includes(code);
+  const mm = dryCode ? 0 : reported || rain + showers + snow;
   const wetCode = hail || freezing || snowy || [51,53,55,61,63,65,80,81,82].includes(code);
   const trace = live && !mm && wetCode;
-  if (trace) mm = 0.05; // sonification floor for rounded-to-zero readings
+  // Keep code-only traces in diagnostics without generating drops.
   const parts = rain + showers + snow;
   const snowShare = parts ? snow / parts : snowy ? 1 : 0;
   const burstShare = rain + showers ? showers / (rain + showers) : [80,81,82].includes(code) ? 1 : 0;
@@ -102,14 +104,14 @@ export type Conditions = ReturnType<typeof precipitation>;
 
 // Density represents precipitation. Gain is a separate artistic response, not LUFS.
 export function weatherGain(p: Conditions, fader: number) {
-  const level = Math.max(p.intensity, p.storm ? 0.15 : 0);
+  const level = p.intensity;
   return 0.36 * Math.pow(level, 0.32) * Math.min(2, Math.max(0, fader));
 }
 
 export function renderWeather(left: Float32Array, right: Float32Array, rate: number, p: Conditions) {
-  if (!p.intensity && !p.storm) return;
+  if (!p.intensity) return;
   const seconds = left.length / rate;
-  const count = p.intensity ? Math.round(seconds * (2 + 23 * Math.sqrt(p.intensity))) : 0;
+  const count = Math.round(seconds * (2 + 23 * Math.sqrt(p.intensity)));
   const clusters = Array.from({length: Math.ceil(seconds / 3)}, () => Math.random() * seconds);
   const sleet = p.kind === "Sleet (estimated)";
   const snowCover = unit(p.depth / 0.15);
